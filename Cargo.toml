@@ -4,3 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+clap = "4.5.57"
+ignore = "0.4.25"
+log = "0.4.29"
+regex = "1.12.3"
+walkdir = "2.5.0"
