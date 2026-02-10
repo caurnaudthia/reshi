@@ -21,7 +21,7 @@ pub struct HuginBatch {
     #[arg(short, long)]
     end: Option<usize>,
     /// pad length. Default: autodetect by length needed for number of files matching
-    /// `f[0-9]+\.pto`. MUST FIT IN START IF SPECIFIED. IGNORED IF MODE SPECIFIED.
+    /// `f[0-9]+\.pto` WITH MINIMUM 2. MUST FIT IN START IF SPECIFIED. IGNORED IF MODE SPECIFIED.
     #[arg(short, long)]
     len: Option<usize>,
     /// recursive directories?
@@ -127,7 +127,7 @@ impl super::Utility for HuginBatch {
                         error!("Endpoint {out} out of bounds for range with start {start} {}", addtl_msg);
                         return Err("endpoint out of bounds.");
                     }
-                    Ok(0)
+                    Ok(out)
                 }
 
                 debug!("padding by length? {}", pad_by_length);
@@ -139,7 +139,7 @@ impl super::Utility for HuginBatch {
                         &move |x: usize| return super::int_length(x) > len, 
                         format!(" and pad length {len}"))?;
                     let len = args.len.unwrap();
-                    debug!("adding to filelist...");
+                    debug!("adding range {}..={end} to filelist...", args.start);
                     for i in args.start..=end {
                         let add_str: String = format!("f{}.pto", super::pad_by_length(i, len)?);
                         trace!("\tadding \"{add_str}\"...");
@@ -154,19 +154,20 @@ impl super::Utility for HuginBatch {
                         String::new())?;
                     debug!("adding to filelist...");
                     for i in args.start..=end {
-                        let add_str: String = format!("f{}.pto", super::pad_by_max(i, end)?);
+                        let add_str: String = format!("f{}.pto", super::pad_by_max(i, end.max(10))?);
                         trace!("\tadding \"{add_str}\"...");
                         filelist.push(PathBuf::from(add_str));
                     }
                     debug!("\tdone!");
                 }
+                debug!("final list! {filelist:#?}");
                 let _ = execute_files(filelist.into_iter());
             }, 
             HuginPaddingMode::All => {
                 info!("Mode: All");
-                let matches = super::match_files(&dir, r".\*.pto", self.recurse, self.hidden)
+                let matches = super::match_files(&dir, r".*\.pto", self.recurse, self.hidden)
                     .into_iter()
-                    .filter_map(|e| Some(e.into_path()));
+                    .filter_map(|e| Some(e.unwrap().into_path()));
                 let _ = execute_files(matches);
             },
         }

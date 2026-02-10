@@ -169,7 +169,9 @@ fn is_file(entry: &DirEntry) -> bool {
     return entry.metadata().unwrap().is_file();
 }
 
-fn match_files(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> Vec<DirEntry> {
+fn match_files(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> 
+Vec<Result<DirEntry, walkdir::Error>> {
+// Vec<DirEntry> {
     let re: Regex = Regex::new(pattern).unwrap();
     let mut wd: WalkDir = WalkDir::new(dir.as_path()).min_depth(1);
     if !recurse {wd = wd.max_depth(1)}
@@ -197,9 +199,16 @@ fn match_files(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> Vec
         .filter(|e| {
             let entry: &DirEntry = e.as_ref().unwrap();
             debug!("filtering {:#?}...", entry);
-            is_file(entry)
+            return is_file(entry);
         })
-        .filter_map(|e| e.ok())
+        //.filter_map(|e| {
+        //    let entry: &DirEntry = e.as_ref().unwrap();
+        //    debug!("filtering {:#?}...", entry);
+        //    match is_file(entry) {
+        //        true => Some(e.unwrap()),
+        //        false => None
+        //    }
+        //})
         .collect::<Vec<_>>(); // collapse iterator to vec for posting
 }
 

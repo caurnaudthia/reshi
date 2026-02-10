@@ -9,7 +9,6 @@ pub struct Pad{
     /// maximum number in the range to be padded.
     max: usize,
 }
-
 impl super::Utility for Pad{
     fn exec(&self) -> super::DynResult<()> {
         println!("{}", super::pad_by_max(self.val, self.max)?);
@@ -68,7 +67,7 @@ impl super::Utility for Match{
             path = &cwd;
         }
         for mat in super::match_files(path, self.pattern.as_str(), self.recurse, false) {
-            println!("{}", mat.file_name().to_str().unwrap());
+            println!("{}", mat?.file_name().to_str().unwrap());
         }
         Ok(())
     }
