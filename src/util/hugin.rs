@@ -5,7 +5,7 @@
 use clap::{Args, Subcommand, ArgAction};
 use log::{error, info, debug, trace};
 use std::process::Command;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Makes a batch of hugin panoramas. Default operation: Operate on a range in format f[0-9]+\.pto.
 #[derive(Args, Debug)]
