@@ -44,7 +44,7 @@ pub trait Utility {
     fn display(&self) -> &str { return ""; }
 }
 
-// miscellaneous utility functions
+// string utilities
 
 /// calculates the length of a positive integer as a string.
 /// #  Arguments
@@ -163,9 +163,11 @@ fn test_pad_max() {
     assert_eq!(pad_by_max(45, 123422).unwrap(), String::from("000045"));
 }
 
+// File Utilities
+
 /// Wrapper for [`walkdir`] that uses [`regex`] to match a filetree for a given pattern.
 /// Values of this type are constructed using [`RegexWalk::new`] and implement [`Iterator`]
-/// # Usage
+/// # Usage example
 /// ```rust
 /// for pat in RegexWalk::new("~/test", "example", true, true) {
 ///     // DO SOMETHING...
