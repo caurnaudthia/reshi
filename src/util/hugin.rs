@@ -162,7 +162,7 @@ impl super::Utility for HuginBatch {
             }, 
             HuginPaddingMode::All => {
                 info!("Mode: All");
-                for entry in RegexWalk::new(&dir, r"*\.pto", self.recurse, self.hidden) { 
+                for entry in RegexWalk::new(&dir, r".*\.pto", self.recurse, self.hidden) { 
                     let ent = entry?;
                     let fi: &Path = ent.path();
                     debug!("executing {fi:#?}...");
