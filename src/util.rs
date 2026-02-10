@@ -7,7 +7,7 @@ use walkdir::{WalkDir, IntoIter, DirEntry, FilterEntry,};
 use regex::Regex;
 use log::{error, debug, trace};
 use std::error::Error;
-use std::path::{Path, PathBuf,};
+use std::path::PathBuf;
 
 // list of submodules
 pub mod misc;

@@ -1,5 +1,5 @@
 use clap::Args;
-use std::path::{PathBuf, Path};
+use std::path::PathBuf;
 
 /// Pads a number given a range
 #[derive(Args, Debug)]

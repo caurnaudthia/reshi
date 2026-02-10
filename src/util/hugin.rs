@@ -6,7 +6,6 @@ use clap::{Args, Subcommand};
 use log::{error, info, debug, trace};
 use std::process::Command;
 use std::path::{Path, PathBuf};
-use walkdir::DirEntry;
 
 // supermodule imports
 use super::RegexWalk;
