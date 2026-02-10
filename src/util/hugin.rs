@@ -5,7 +5,11 @@
 use clap::{Args, Subcommand};
 use log::{error, info, debug, trace};
 use std::process::Command;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use walkdir::DirEntry;
+
+// supermodule imports
+use super::RegexWalk;
 
 /// Makes a batch of hugin panoramas. Default operation: Operate on a range in format f[0-9]+\.pto.
 #[derive(Args, Debug)]
@@ -25,6 +29,11 @@ pub struct HuginBatch {
     #[arg(short, long)]
     len: Option<usize>,
     /// recursive directories?
+    #[arg(short, long, default_value_t = false)]
+    recurse: bool,
+    /// hidden files?
+    #[arg(long, default_value_t = false)]
+    hidden: bool,
     /// directory to process. Default: cwd.
     dir: Option<PathBuf>,
 }
@@ -73,14 +82,14 @@ impl super::Utility for HuginBatch {
         debug!("Parsed working directory: {dir:#?}");
         /// executes `hugin-executor` on a given file by its file stem
         /// # Arguments
-        /// * `file` - `PathBuf` - target path
+        /// * `file` - `&Path` - target path
         /// # Returns
         /// - super::DynResult<()> - void or error
-        fn execute_file(file: PathBuf) -> super::DynResult<()> {
+        fn execute_file(file: &Path) -> super::DynResult<()> {
             Command::new("hugin-executor")
                 .arg("-s")
                 .arg("-p")
-                .arg(file.as_path().file_stem().unwrap())
+                .arg(file.file_stem().unwrap())
                 .arg(file)
                 .spawn()?;
             Ok(())
@@ -105,16 +114,16 @@ impl super::Utility for HuginBatch {
                 /// # Returns
                 /// *Result<usize, &'static str>` - either a result or an error message
                 fn autodetect_endpoint(start: usize, end: Option<usize>, dir: PathBuf, 
+                    recurse: bool, hidden: bool,
                     filter: &dyn Fn(usize) -> bool, 
-                    addtl_msg: Option<String>) -> Result<usize, &'static str> {
-                    let out: usize = end.unwrap_or(super::match_dir_old(dir.as_path(), r"f[0-9]+\.pto", false)
-                        .count());
+                    addtl_msg: String) -> Result<usize, &'static str> {
+                    let out: usize = end.unwrap_or(RegexWalk::new(&dir, r"f[0-9]+\.pto", recurse, hidden).count());
                     debug!("endpoint defined? {}", if end.is_some() { format!("yes! it is: {out}") } else { format!("no! it was detected to be: {out}") });
                     if out < start || filter(out) {
-                        error!("Endpoint {out} out of bounds for range with start {start} {}", addtl_msg.unwrap_or(String::new()));
+                        error!("Endpoint {out} out of bounds for range with start {start} {}", addtl_msg);
                         return Err("endpoint out of bounds.");
                     }
-                    Ok(out)
+                    Ok(0)
                 }
 
                 debug!("padding by length? {}", pad_by_length);
@@ -122,8 +131,9 @@ impl super::Utility for HuginBatch {
                     debug!("\tyes!");
                     let len = args.len.unwrap();
                     let end: usize = autodetect_endpoint(args.start, args.end, dir, 
+                        self.recurse, self.hidden,
                         &move |x: usize| return super::int_length(x) > len, 
-                        Some(format!(" and pad length {len}")))?;
+                        format!(" and pad length {len}"))?;
                     let len = args.len.unwrap();
                     debug!("adding to filelist...");
                     for i in args.start..=end {
@@ -135,8 +145,9 @@ impl super::Utility for HuginBatch {
                 } else {
                     debug!("\tno!");
                     let end: usize = autodetect_endpoint(args.start, args.end, dir, 
+                        self.recurse, self.hidden,
                         &|_| false, 
-                        None)?;
+                        String::new())?;
                     debug!("adding to filelist...");
                     for i in args.start..=end {
                         let add_str: String = format!("f{}.pto", super::pad_by_max(i, end)?);
@@ -147,14 +158,16 @@ impl super::Utility for HuginBatch {
                 }
                 for file in filelist { 
                     debug!("executing {file:#?}");
-                    let _ = execute_file(file)?; 
+                    let _ = execute_file(file.as_path())?; 
                 }
             }, 
             HuginPaddingMode::All => {
                 info!("Mode: All");
-                for file in super::match_dir_old(dir.as_path(), r"*\.pto", false) { 
-                    debug!("executing {file:#?}...");
-                    let _ = execute_file(file?.into_path())?; 
+                for entry in RegexWalk::new(&dir, r"*\.pto", self.recurse, self.hidden) { 
+                    let ent = entry?;
+                    let fi: &Path = ent.path();
+                    debug!("executing {fi:#?}...");
+                    let _ = execute_file(fi)?;
                 }
             },
         }

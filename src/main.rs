@@ -40,10 +40,10 @@ enum Commands {
 /// takes in a [`Utility`] and returns it back after calling its
 /// [`display`](`crate::util::Utility::display`) function.
 /// # Arguments
-/// * `target` - `&dyn Utility`: the [`Utility`] in question.
+/// * `target` - `&impl Utility`: the [`Utility`] in question.
 /// # Returns
 /// * `&dyn Utility` - a reference to the reference passed into this function.
-fn execute(target: &dyn Utility) -> DynResult<()> {
+fn execute(target: &impl Utility) -> DynResult<()> {
     info!("matched executable: {}", target.display());
     target.exec()?;
     Ok(())

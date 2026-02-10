@@ -2,8 +2,8 @@
 //! reuse within said utilities.
 
 // list of imports
-use ignore::{WalkBuilder, DirEntry, Walk};
-use walkdir::{WalkDir, IntoIter, DirEntry};
+// use ignore::{WalkBuilder, DirEntry, Walk};
+use walkdir::{WalkDir, IntoIter, DirEntry, FilterEntry,};
 use regex::Regex;
 use log::{error, debug, trace};
 use std::error::Error;
@@ -163,36 +163,50 @@ fn test_pad_max() {
     assert_eq!(pad_by_max(45, 123422).unwrap(), String::from("000045"));
 }
 
-/// matches a directory by a given regex. By default, this is non-recursive. ignores hidden and
-/// dotfiles.
-/// # Arguments
-/// * `dir` - `&Path` - the directory to search
-/// * `pattern` - `&str` - the regex to filter by
-/// * `recurse` - `bool` - shall we recurse?
-/// # Returns
-/// * [`ignore::Walk`] - an `Iterator` of matches.
-/// # Example
-/// given current working directory stored as variable `cwd` which contains `a.txt`, `b.img`, and
-/// `c.txt`:
+/// Wrapper for [`walkdir`] that uses [`regex`] to match a filetree for a given pattern.
+/// Values of this type are constructed using [`RegexWalk::new`] and implement [`Iterator`]
+/// # Usage
 /// ```rust
-/// let ex: Walk = match_dir(cwd, r"[a-z]\.txt", None); // Iterator over `a.txt` and `c.txt`
+/// for pat in RegexWalk::new("~/test", "example", true, true) {
+///     // DO SOMETHING...
+/// }
 /// ```
-fn match_dir_old(dir: &Path, pattern: &str, recurse: bool) -> Walk {
-    let re: Regex = Regex::new(pattern).unwrap();
-    let mut out: Walk = WalkBuilder::new(dir)
-        .max_depth(if recurse { Some(1) } else { None }) 
-        .filter_entry(move |entry: &DirEntry| {
-            return re.captures(entry.file_name().to_str().unwrap()).is_some();
-        })
-        .build();
-    out.next();
-    return out;
+struct RegexWalk {
+    it: FilterEntry<IntoIter, Box<dyn FnMut(&DirEntry) -> bool>>,
 }
-fn match_dir(dir: &Path, pattern: &str, recurse: bool, hidden: bool) -> IntoIter {
-    let re: Regex = Regex::new(pattern).unwrap();
-    let mut walker: WalkDir = WalkDir::new(dir).max_depth(if recurse {std::usize::MAX} else {0});
-    let mut out: IntoIter = walker.into_iter();
-    return out;
+impl Iterator for RegexWalk {
+    type Item = DynResult<DirEntry>;
+    /// Advances the iterator and returns the next value.
+    /// # Errors
+    /// If the parent iterator 
+    fn next(&mut self) -> Option<Self::Item> {
+        return Some(Ok(self.it.next()?.unwrap()));
+    }
+}
+impl RegexWalk {
+    /// Constructor for [`RegexWalk`].
+    /// # Arguments
+    /// * `dir` - `&Path` - directory to grep
+    /// * `pattern` - `&str` - the regex to match
+    /// * `recurse` - `bool` - recursevely search directory?
+    /// * `hidden` - `bool` - count hidden files?
+    fn new(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> Self {
+        let re: Regex = Regex::new(pattern).unwrap();
+        return Self {
+            it: WalkDir::new(dir.as_path())
+                .max_depth(if recurse {usize::MAX} else {0})
+                .into_iter()
+                .filter_entry(Box::new(move |entry: &DirEntry| {
+                    return re.captures(entry.file_name().to_str().unwrap()).is_some()
+                        && if !hidden {
+                            !entry.file_name()
+                                .to_str()
+                                .map(|s| s.starts_with("."))
+                                .unwrap_or(false)
+                        } else { true };
+                }))
+        }
+    }
 }
 
 /// gets the current working directory

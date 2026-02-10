@@ -27,18 +27,21 @@ pub struct Count{
     pattern: String,
     /// directory to scan. Default: cwd.
     dest: Option<PathBuf>,
+    /// recurse?
+    #[arg(short, long, default_value_t = false)]
+    recurse: bool,
 }
 
 impl super::Utility for Count{
     fn exec(&self) -> super::DynResult<()> {
-        let path: &Path;
+        let path: &PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
-            path = buf.as_path();
+            path = buf;
         } else {
-            path = cwd.as_path();
+            path = &cwd;
         }
-        println!("{}", super::match_dir_old(path, self.pattern.as_str(), false).count());
+        println!("{}", super::RegexWalk::new(path, self.pattern.as_str(), self.recurse, false).count());
         Ok(())
     }
     fn display(&self) -> &str { return "count"; }
@@ -57,14 +60,14 @@ pub struct Match{
 }
 impl super::Utility for Match{
     fn exec(&self) -> super::DynResult<()> {
-        let path: &Path;
+        let path: &PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
-            path = buf.as_path();
+            path = buf;
         } else {
-            path = cwd.as_path();
+            path = &cwd;
         }
-        for mat in super::match_dir_old(path, self.pattern.as_str(), self.recurse) {
+        for mat in super::RegexWalk::new(path, self.pattern.as_str(), self.recurse, false) {
             println!("{}", mat?.file_name().to_str().unwrap());
         }
         Ok(())
