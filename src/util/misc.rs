@@ -28,7 +28,7 @@ pub struct Count{
     /// directory to scan. Default: cwd.
     dest: Option<PathBuf>,
     /// recurse?
-    #[arg(short, long, default_value_t = false)]
+    #[arg(short, long, default_value_t = false, action = clap::ArgAction::SetTrue)]
     recurse: bool,
 }
 
@@ -41,7 +41,7 @@ impl super::Utility for Count{
         } else {
             path = &cwd;
         }
-        println!("{}", super::RegexWalk::new(path, self.pattern.as_str(), self.recurse, false).count());
+        println!("{}", super::match_files(path, self.pattern.as_str(), self.recurse, false).len());
         Ok(())
     }
     fn display(&self) -> &str { return "count"; }
@@ -55,7 +55,7 @@ pub struct Match{
     /// directory to scan. Default: cwd.
     dest: Option<PathBuf>,
     /// recurse?
-    #[arg(short, long, default_value_t = false)]
+    #[arg(short, long, default_value_t = false, action = clap::ArgAction::SetTrue)]
     recurse: bool,
 }
 impl super::Utility for Match{
@@ -67,8 +67,8 @@ impl super::Utility for Match{
         } else {
             path = &cwd;
         }
-        for mat in super::RegexWalk::new(path, self.pattern.as_str(), self.recurse, false) {
-            println!("{}", mat?.file_name().to_str().unwrap());
+        for mat in super::match_files(path, self.pattern.as_str(), self.recurse, false) {
+            println!("{}", mat.file_name().to_str().unwrap());
         }
         Ok(())
     }

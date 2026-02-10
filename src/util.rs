@@ -3,7 +3,7 @@
 
 // list of imports
 // use ignore::{WalkBuilder, DirEntry, Walk};
-use walkdir::{WalkDir, IntoIter, DirEntry, FilterEntry,};
+use walkdir::{WalkDir, DirEntry,};
 use regex::Regex;
 use log::{error, debug, trace};
 use std::error::Error;
@@ -165,50 +165,42 @@ fn test_pad_max() {
 
 // File Utilities
 
-/// Wrapper for [`walkdir`] that uses [`regex`] to match a filetree for a given pattern.
-/// Values of this type are constructed using [`RegexWalk::new`] and implement [`Iterator`]
-/// # Usage example
-/// ```rust
-/// for pat in RegexWalk::new("~/test", "example", true, true) {
-///     // DO SOMETHING...
-/// }
-/// ```
-struct RegexWalk {
-    it: FilterEntry<IntoIter, Box<dyn FnMut(&DirEntry) -> bool>>,
+fn is_file(entry: &DirEntry) -> bool {
+    return entry.metadata().unwrap().is_file();
 }
-impl Iterator for RegexWalk {
-    type Item = DynResult<DirEntry>;
-    /// Advances the iterator and returns the next value.
-    /// # Errors
-    /// If the parent iterator 
-    fn next(&mut self) -> Option<Self::Item> {
-        return Some(Ok(self.it.next()?.unwrap()));
-    }
-}
-impl RegexWalk {
-    /// Constructor for [`RegexWalk`].
-    /// # Arguments
-    /// * `dir` - `&Path` - directory to grep
-    /// * `pattern` - `&str` - the regex to match
-    /// * `recurse` - `bool` - recursevely search directory?
-    /// * `hidden` - `bool` - count hidden files?
-    fn new(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> Self {
-        let re: Regex = Regex::new(pattern).unwrap();
-        return Self {
-            it: WalkDir::new(dir.as_path())
-                .max_depth(if recurse {usize::MAX} else {0})
-                .into_iter()
-                .filter_entry(Box::new(move |entry: &DirEntry| {
-                    return re.captures(entry.file_name().to_str().unwrap()).is_some()
-                        && if !hidden {
-                            !entry.file_name()
-                                .to_str()
-                                .map(|s| s.starts_with("."))
-                                .unwrap_or(false)
-                        } else { true };
-                }))
-        }
-    }
+
+fn match_files(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> Vec<DirEntry> {
+    let re: Regex = Regex::new(pattern).unwrap();
+    let mut wd: WalkDir = WalkDir::new(dir.as_path()).min_depth(1);
+    if !recurse {wd = wd.max_depth(1)}
+    return wd.into_iter()
+        .filter_entry(move |entry: &DirEntry| {
+            let filename: &str = entry.file_name().to_str().unwrap();
+            debug!("filtering {}...", filename);
+            let is_unhidden: bool = !hidden || !entry.file_name()
+                .to_str()
+                .map(|s| s.starts_with("."))
+                .unwrap_or(false);
+            trace!("\tis not a hidden file if relevant: {is_unhidden}");
+            let is_directory: bool = entry.metadata().unwrap().is_dir();
+            trace!("\tis it a directory: {is_directory}");
+            if is_unhidden && is_directory { 
+                debug!("\tskipping other logic to maintain recursion.");
+                return true 
+            }
+            let matched_regex: bool = re.captures(filename).is_some();
+            trace!("\tmatched regex: {matched_regex}");
+            return is_unhidden && matched_regex;
+        })
+        .collect::<Vec<_>>() // collapse iterator to form vector with matches and directories
+        .into_iter() // generate new iterator
+        .filter(|e| {
+            let entry: &DirEntry = e.as_ref().unwrap();
+            debug!("filtering {:#?}...", entry);
+            is_file(entry)
+        })
+        .filter_map(|e| e.ok())
+        .collect::<Vec<_>>(); // collapse iterator to vec for posting
 }
 
 /// gets the current working directory

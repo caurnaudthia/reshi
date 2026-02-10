@@ -2,13 +2,10 @@
 //! photographic work.
 
 // imports
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ArgAction};
 use log::{error, info, debug, trace};
 use std::process::Command;
 use std::path::{Path, PathBuf};
-
-// supermodule imports
-use super::RegexWalk;
 
 /// Makes a batch of hugin panoramas. Default operation: Operate on a range in format f[0-9]+\.pto.
 #[derive(Args, Debug)]
@@ -28,10 +25,10 @@ pub struct HuginBatch {
     #[arg(short, long)]
     len: Option<usize>,
     /// recursive directories?
-    #[arg(short, long, default_value_t = false)]
+    #[arg(short, long, default_value_t = false, action = ArgAction::SetTrue)]
     recurse: bool,
     /// hidden files?
-    #[arg(long, default_value_t = false)]
+    #[arg(long, default_value_t = false, action = ArgAction::SetTrue)]
     hidden: bool,
     /// directory to process. Default: cwd.
     dir: Option<PathBuf>,
@@ -79,18 +76,26 @@ impl super::Utility for HuginBatch {
         debug!("Process complete, mode: {opt:#?}");
         let dir: PathBuf = self.dir.clone().unwrap_or(super::get_cwd());
         debug!("Parsed working directory: {dir:#?}");
-        /// executes `hugin-executor` on a given file by its file stem
+        /// executes `hugin-executor` on a given list of files by their file stems
         /// # Arguments
-        /// * `file` - `&Path` - target path
+        /// * `files` - `impl Iterator<Item = PathBuf>` - target path list
         /// # Returns
         /// - super::DynResult<()> - void or error
-        fn execute_file(file: &Path) -> super::DynResult<()> {
-            Command::new("hugin-executor")
-                .arg("-s")
-                .arg("-p")
-                .arg(file.file_stem().unwrap())
-                .arg(file)
-                .spawn()?;
+        fn execute_files(files: impl Iterator<Item = PathBuf>) -> super::DynResult<()> {
+            let mut children: Vec<std::process::Child> = Vec::new();
+            for fi in files {
+                debug!("executing {fi:#?}");
+                children.push(Command::new("hugin_executor")
+                    .arg("-s")
+                    .arg("-p")
+                    .arg(fi.file_stem().unwrap())
+                    .arg(fi)
+                    .spawn()
+                    .expect("failed to start hugin"));
+            }
+            for mut child in children {
+                let _ = child.wait().expect("failed to wait for child");
+            }
             Ok(())
         }
         match &opt {
@@ -116,7 +121,7 @@ impl super::Utility for HuginBatch {
                     recurse: bool, hidden: bool,
                     filter: &dyn Fn(usize) -> bool, 
                     addtl_msg: String) -> Result<usize, &'static str> {
-                    let out: usize = end.unwrap_or(RegexWalk::new(&dir, r"f[0-9]+\.pto", recurse, hidden).count());
+                    let out: usize = end.unwrap_or(super::match_files(&dir, r"f[0-9]+\.pto", recurse, hidden).len());
                     debug!("endpoint defined? {}", if end.is_some() { format!("yes! it is: {out}") } else { format!("no! it was detected to be: {out}") });
                     if out < start || filter(out) {
                         error!("Endpoint {out} out of bounds for range with start {start} {}", addtl_msg);
@@ -155,19 +160,14 @@ impl super::Utility for HuginBatch {
                     }
                     debug!("\tdone!");
                 }
-                for file in filelist { 
-                    debug!("executing {file:#?}");
-                    let _ = execute_file(file.as_path())?; 
-                }
+                let _ = execute_files(filelist.into_iter());
             }, 
             HuginPaddingMode::All => {
                 info!("Mode: All");
-                for entry in RegexWalk::new(&dir, r".*\.pto", self.recurse, self.hidden) { 
-                    let ent = entry?;
-                    let fi: &Path = ent.path();
-                    debug!("executing {fi:#?}...");
-                    let _ = execute_file(fi)?;
-                }
+                let matches = super::match_files(&dir, r".\*.pto", self.recurse, self.hidden)
+                    .into_iter()
+                    .filter_map(|e| Some(e.into_path()));
+                let _ = execute_files(matches);
             },
         }
         Ok(())
