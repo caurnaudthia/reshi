@@ -10,7 +10,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 // list of submodules
-pub mod misc;
+pub mod debug_utilities;
 pub mod hugin;
 
 /// An alias for a dynamic error of any type

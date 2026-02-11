@@ -18,10 +18,11 @@ mod util;
 // util imports
 use crate::util::{Utility, DynResult};
 // subcommands
-use crate::util::{misc, hugin};
+use crate::util::{debug_utilities, hugin};
 
 /// Aggregation of various CLI utilities.
 #[derive(Parser)]
+#[command(version)]
 struct Cli {
     /// utility to run
     #[command(subcommand)]
@@ -31,10 +32,15 @@ struct Cli {
 /// Enum of possible subcommands.
 #[derive(Subcommand, Debug)]
 enum Commands {
-    Pad(misc::Pad),
+    // Panorama group
     Hugin(hugin::HuginBatch),
-    Count(misc::Count),
-    Match(misc::Match),
+    // Testing group
+    #[command(hide=true)]
+    Pad(debug_utilities::Pad),
+    #[command(hide=true)]
+    Count(debug_utilities::Count),
+    #[command(hide=true)]
+    Match(debug_utilities::Match),
 }
 
 /// takes in a [`Utility`] and returns it back after calling its
