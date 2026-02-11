@@ -7,7 +7,7 @@ use log::{error, info, debug, trace};
 use std::process::Command;
 use std::path::PathBuf;
 
-/// Makes a batch of hugin panoramas. Default operation: Operate on all .*\.pto.
+/// Makes a batch of hugin panoramas. Default operation: Operate on all `.*\.pto`.
 #[derive(Args, Debug)]
 pub struct HuginBatch {
     /// Processing mode. If unused, program presumes 
@@ -27,20 +27,21 @@ pub struct HuginBatch {
 enum HuginPaddingMode {
     /// Operate on a range
     Range(RangeArgs),
+    /// Operate on all valid
     All,
 }
-/// Mode of hugin batch operation that operates on a range in format f[0-9]+\.pto.
+/// Mode of hugin batch operation that operates on a range in format `f[0-9][0-9]+\.pto`.
 #[derive(Args, Debug)]
 struct RangeArgs {
     /// starting index. Default = 1. MUST FIT IN LEN AND END IF SPECIFIED.
     #[arg(short, long, default_value_t = 1)]
     start: usize,
-    /// ending index. Default: autodetect by number of files matching `f[0-9]+\.pto`. MUST FIT IN
+    /// ending index. Default: autodetect by number of files matching `f[0-9][0-9]+\.pto`. MUST FIT IN
     /// LEN IF SPECIFIED.
     #[arg(short, long)]
     end: Option<usize>,
     /// pad length. Default: autodetect by length needed for number of files matching
-    /// `f[0-9]+\.pto`. MUST FIT START IF SPECIFIED.
+    /// `f[0-9][0-9]+\.pto`. MUST FIT START IF SPECIFIED.
     #[arg(short, long)]
     len: Option<usize>,
 }
