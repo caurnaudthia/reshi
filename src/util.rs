@@ -178,7 +178,7 @@ fn test_pad_max() {
 /// # Example
 /// for a directory `dir` corresponding to the following tree: `{a.x, b.y, 1.x, c.x, b/{aa.x} .c/{d.x}, .a.x}`:
 /// ```rust
-/// let matches = match_files(dir, r"[a-z]+\.x", true, false); -> // matches = [a.x, c.x, b/aa.x]
+/// let matches = match_files(dir, r"[a-z]+\.x", true, false); // -> matches = [a.x, c.x, b/aa.x]
 /// ```
 fn match_files(dir: PathBuf, pattern: &str, recurse: bool, hidden: bool) -> 
 Vec<Result<DirEntry, walkdir::Error>> {
