@@ -33,12 +33,12 @@ pub struct Count{
 
 impl super::Utility for Count{
     fn exec(&self) -> super::DynResult<()> {
-        let path: &PathBuf;
+        let path: PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
-            path = buf;
+            path = buf.clone();
         } else {
-            path = &cwd;
+            path = cwd;
         }
         println!("{}", super::match_files(path, self.pattern.as_str(), self.recurse, false).len());
         Ok(())
@@ -59,12 +59,12 @@ pub struct Match{
 }
 impl super::Utility for Match{
     fn exec(&self) -> super::DynResult<()> {
-        let path: &PathBuf;
+        let path: PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
-            path = buf;
+            path = buf.clone();
         } else {
-            path = &cwd;
+            path = cwd;
         }
         for mat in super::match_files(path, self.pattern.as_str(), self.recurse, false) {
             println!("{}", mat?.file_name().to_str().unwrap());

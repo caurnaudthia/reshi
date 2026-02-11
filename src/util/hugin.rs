@@ -7,23 +7,12 @@ use log::{error, info, debug, trace};
 use std::process::Command;
 use std::path::PathBuf;
 
-/// Makes a batch of hugin panoramas. Default operation: Operate on a range in format f[0-9]+\.pto.
+/// Makes a batch of hugin panoramas. Default operation: Operate on all .*\.pto.
 #[derive(Args, Debug)]
 pub struct HuginBatch {
     /// Processing mode. If unused, program presumes 
     #[command(subcommand)]
     mode: Option<HuginPaddingMode>,
-    /// starting index. Default = 1. IGNORED IF MODE SPECIFIED
-    #[arg(short, long, default_value_t = 1)]
-    start: usize,
-    /// endpoint. Default: autodetect by number of files matching `f[0-9]+\.pto`. MUST FIT IN LEN
-    /// IF SPECIFIED. IGNORED IF MODE SPECIFIED.
-    #[arg(short, long)]
-    end: Option<usize>,
-    /// pad length. Default: autodetect by length needed for number of files matching
-    /// `f[0-9]+\.pto` WITH MINIMUM 2. MUST FIT IN START IF SPECIFIED. IGNORED IF MODE SPECIFIED.
-    #[arg(short, long)]
-    len: Option<usize>,
     /// recursive directories?
     #[arg(short, long, default_value_t = false, action = ArgAction::SetTrue)]
     recurse: bool,
@@ -62,16 +51,10 @@ impl super::Utility for HuginBatch {
         trace!("Running on {self:#?}");
         debug!("Processing running mode");
         let opt: &HuginPaddingMode;
-        let passthrough: HuginPaddingMode;
         if let Some(mode) = &self.mode {
             opt = mode;
         } else {
-            passthrough = HuginPaddingMode::Range(RangeArgs {
-                start: self.start,
-                end: self.end,
-                len: self.len,
-            });
-            opt = &passthrough;
+            opt = &HuginPaddingMode::All;
         }
         debug!("Process complete, mode: {opt:#?}");
         let dir: PathBuf = self.dir.clone().unwrap_or(super::get_cwd());
@@ -121,7 +104,7 @@ impl super::Utility for HuginBatch {
                     recurse: bool, hidden: bool,
                     filter: &dyn Fn(usize) -> bool, 
                     addtl_msg: String) -> Result<usize, &'static str> {
-                    let out: usize = end.unwrap_or(super::match_files(&dir, r"f[0-9]+\.pto", recurse, hidden).len());
+                    let out: usize = end.unwrap_or(super::match_files(dir, r"f[0-9]+\.pto", recurse, hidden).len());
                     debug!("endpoint defined? {}", if end.is_some() { format!("yes! it is: {out}") } else { format!("no! it was detected to be: {out}") });
                     if out < start || filter(out) {
                         error!("Endpoint {out} out of bounds for range with start {start} {}", addtl_msg);
@@ -165,7 +148,7 @@ impl super::Utility for HuginBatch {
             }, 
             HuginPaddingMode::All => {
                 info!("Mode: All");
-                let matches = super::match_files(&dir, r".*\.pto", self.recurse, self.hidden)
+                let matches = super::match_files(dir, r".*\.pto", self.recurse, self.hidden)
                     .into_iter()
                     .filter_map(|e| Some(e.unwrap().into_path()));
                 let _ = execute_files(matches);

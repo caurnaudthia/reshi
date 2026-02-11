@@ -165,13 +165,23 @@ fn test_pad_max() {
 
 // File Utilities
 
-fn is_file(entry: &DirEntry) -> bool {
-    return entry.metadata().unwrap().is_file();
-}
-
-fn match_files(dir: &PathBuf, pattern: &str, recurse: bool, hidden: bool) -> 
+/// recursively searches a directory via [`Regex`] with `pattern`. Configured by arguments passed
+/// to it.
+/// # Arguments
+/// - `dir` - [`PathBuf`] - the directory to parse
+/// - `pattern` - `&str` - the string regex pattern
+/// - `recurse` - `bool` - shall the function recursively search the directory?
+/// - `hidden` - `bool` - shall the function **not** ignore dot-prefixed files and folders?
+/// # Returns
+/// - `Vec<Result<DirEntry, walkdir::Error>>` - a [`Vec`] of [`Result`]s that each contain a
+/// potential matching path.
+/// # Example
+/// for a directory `dir` corresponding to the following tree: `{a.x, b.y, 1.x, c.x, b/{aa.x} .c/{d.x}, .a.x}`:
+/// ```rust
+/// let matches = match_files(dir, r"[a-z]+\.x", true, false); -> // matches = [a.x, c.x, b/aa.x]
+/// ```
+fn match_files(dir: PathBuf, pattern: &str, recurse: bool, hidden: bool) -> 
 Vec<Result<DirEntry, walkdir::Error>> {
-// Vec<DirEntry> {
     let re: Regex = Regex::new(pattern).unwrap();
     let mut wd: WalkDir = WalkDir::new(dir.as_path()).min_depth(1);
     if !recurse {wd = wd.max_depth(1)}
@@ -199,20 +209,12 @@ Vec<Result<DirEntry, walkdir::Error>> {
         .filter(|e| {
             let entry: &DirEntry = e.as_ref().unwrap();
             debug!("filtering {:#?}...", entry);
-            return is_file(entry);
+            return entry.metadata().unwrap().is_file();
         })
-        //.filter_map(|e| {
-        //    let entry: &DirEntry = e.as_ref().unwrap();
-        //    debug!("filtering {:#?}...", entry);
-        //    match is_file(entry) {
-        //        true => Some(e.unwrap()),
-        //        false => None
-        //    }
-        //})
         .collect::<Vec<_>>(); // collapse iterator to vec for posting
 }
 
-/// gets the current working directory
+/// gets the current working directory as a [`PathBuf`]
 fn get_cwd() -> PathBuf {
     return std::env::current_dir().unwrap();
 
