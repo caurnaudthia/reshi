@@ -1,2 +1,2 @@
 # reshi
-Rust Engine for SHell Interaction
+Rust Enhanced SHell Interaction
