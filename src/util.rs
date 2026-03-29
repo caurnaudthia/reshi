@@ -2,8 +2,11 @@
 //! reuse within said utilities.
 
 // list of general imports
-use log::{error, debug, trace};
+use log::{info, error, debug, trace};
 use std::error::Error;
+use std::process::Child;
+use std::collections::HashMap;
+use std::path::{PathBuf,Path};
 
 // list of submodules
 pub mod debug_utilities;
@@ -35,10 +38,18 @@ pub trait Utility {
     /// An abstract function to be implemented by implementations of trait utility that represents
     /// its function. Default implementation does nothing.
     /// # Arguments
-    /// * `&mut self` -- mutable reference to the implementing struct itself.
+    /// * `&self` -- mutable reference to the implementing struct itself.
     /// Returns void but throws an error.
     fn exec(&self) -> DynResult<()> { Ok(()) }
     fn display(&self) -> &str { return ""; }
+}
+
+/// A struct that describes an executable trait.
+pub struct ExecutableScript {
+    /// the process associated with this file.
+    process: Child,
+    /// the script file associated with this script.
+    script: PathBuf,
 }
 
 // string utilities
@@ -61,6 +72,38 @@ fn test_int_length() {
     assert_eq!(int_length(112344), 6);
 }
 
+/// calculates the mode of a vector of strings.
+/// # Arguments
+/// * `v` - `&[String]` - vector slice of [`String`]s.
+/// # Returns
+/// * [`String`] - the mode of the vector slice.
+/// # Example:
+/// ```rust
+/// let mode: String = mode_string_vec(["test", "test", "one"]) // -> "test"
+/// ```
+fn mode_string_vec(v: &[String]) -> String {
+    let mut modes: HashMap<String, usize> = HashMap::new();
+    for i in v {
+        let count = modes.entry(String::from(i)).or_insert(0 as usize);
+        *count += 1;
+    }
+    let mut max_count: usize = 0;
+    let mut max_val: String = String::new();
+    for (v, count) in modes.iter() {
+        if count > &max_count {
+            max_count = *count;
+            max_val = v.to_string();
+        }
+    }
+    return String::from(max_val);
+}
+#[test]
+fn test_mode() {
+    assert_eq!(mode_string_vec(&vec![String::from("test"), String::from("test"), String::from("one")]), "test");
+    assert_eq!(mode_string_vec(&vec![String::from("test"), String::from("test"), String::from("one"), String::from("one")]), "test");
+    assert_eq!(mode_string_vec(&vec![String::from("one"), String::from("one"), String::from("test"), String::from("test"), String::from("two"), String::from("two"), String::from("two")]), "two");
+}
+
 /// pads a positive integer to the given length. Throws an error if an invalid length is
 /// encountered.
 /// # Arguments
@@ -72,6 +115,7 @@ fn test_int_length() {
 /// ```rust
 /// let ex: String = pad_by_length(12, 4)?; // -> ex = "0012"
 /// ```
+#[allow(dead_code)]
 fn pad_by_length(val: usize, len: usize) -> Result<String, &'static str> {
     debug!("Finding padding length: val: {val}, len: {len}.");
     let val_digits: usize = int_length(val);
@@ -160,18 +204,117 @@ fn test_pad_max() {
     assert_eq!(pad_by_max(45, 123422).unwrap(), String::from("000045"));
 }
 
-// File Utilities
+// Selection Utilities
+use fancy_regex::Regex;
+use std::fs::File;
+use std::io::{prelude::*, BufReader, BufWriter};
 
+fn grep_one(target: &Path, pattern: &str) -> DynResult<String> {
+    let re: Regex = Regex::new(pattern).unwrap();
+
+    debug!("entering file {target:#?} with read capabilities...");
+    let mut r: BufReader<File> = BufReader::new(File::open(target)?);
+    let mut line: String = String::new();
+
+    let mut out: String = String::new();
+
+    debug!("entering read state...");
+    while r.read_line(&mut line)? != 0 {
+        let linestr: &str = line.as_str();
+        trace!("{}", linestr);
+        if re.is_match(linestr)? {
+            out = String::from(re.find(linestr)?.unwrap().as_str());
+            trace!("\tmatch: {{ {} }}", out);
+            line.clear();
+            break;
+        }
+        line.clear();
+    }
+
+    if out.len() == 0 { return Err::<String, Box<dyn Error>>("no matches found.".into()) }
+    Ok(out)
+}
+
+fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
+    let re: Regex = Regex::new(pattern).unwrap();
+
+    debug!("entering file {target:#?} with read capabilities...");
+    let mut r: BufReader<File> = BufReader::new(File::open(target)?);
+    let mut line: String = String::new();
+
+    let mut out: Vec<String> = Vec::new();
+
+    debug!("entering read state...");
+    while r.read_line(&mut line)? != 0 {
+        let linestr: &str = line.as_str();
+        trace!("{}", linestr);
+        if re.is_match(linestr)? {
+            for mat in re.find_iter(linestr) {
+                let matchstr: &str = mat.unwrap().as_str();
+                trace!("\tmatch: {{ {} }}", matchstr);
+                out.push(String::from(matchstr));
+            }
+        }
+        line.clear();
+    }
+
+    if out.len() == 0 { return Err::<Vec<String>, Box<dyn Error>>("no matches found.".into()) }
+    Ok(out)
+}
+
+/// replaces text within a given file using a specific pattern. Scope is always global.
+/// # Arguments
+/// - `target` - [`PathBuf`] - the file to parse
+/// - `pattern` - `&str` - the string regex pattern
+/// - `replacement` - `&str` - the text to replace any matches
+/// # Returns
+/// - `DynResult<()>` - `Ok(())` if success, `Err(..)` if not.
+/// # Example
+/// for a file `example.txt` that contains a line `"this is the old text"`
+/// ```rust
+/// let _ = sed(PathBuf::from("example.txt"), r"old", "new"); // -> should replace old with new,
+///                                                           // giving "this is the new text"
+/// ```
+fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
+    let re: Regex = Regex::new(pattern).unwrap();
+    debug!("opening file {target:#?} with read capabilities...");
+    let mut r: BufReader<File> = BufReader::new(File::open(target)?);
+    let mut line: String = String::new();
+
+    let mut new_contents: Vec<String> = Vec::new();
+    let mut replacement_count: usize = 0;
+
+    debug!("entering file {target:#?}...");
+    while r.read_line(&mut line)? != 0 {
+        let linestr: &str = line.as_str();
+        replacement_count += re.find_iter(linestr).count();
+        new_contents.push(re.replace_all(linestr, replacement).to_string());
+        trace!("\t{line} ->\t {}\t|\tReplaced: {replacement_count}", new_contents.get(new_contents.len() - 1).unwrap());
+        line.clear();
+    }
+
+    debug!("finished reading... opening file {target:#?} with write capabilities...");
+    let mut w: BufWriter<File> = BufWriter::new(File::create(target)?);
+    for line in new_contents {
+        trace!("\t{line}");
+        write!(w, "{}", line)?;
+    }
+    debug!("finishsed writing... flushing...");
+    w.flush()?;
+    debug!("completed!");
+
+    info!("found and replaced {replacement_count} instances of {pattern}");
+    return Ok(PathBuf::from(target));
+}
+
+// File Utilities
 // specific imports
-use regex::Regex;
-use ruplacer::{Console, FilePatcher, Query};
 use walkdir::{WalkDir, DirEntry,};
-use std::path::PathBuf;
 
 /// recursively searches a directory via [`Regex`] with `pattern`. Configured by arguments passed
 /// to it.
 /// # Arguments
-/// - `dir` - [`PathBuf`] - the directory to parse
+/// - `dir` - [`Path`] - the directory to parse
 /// - `pattern` - `&str` - the string regex pattern
 /// - `recurse` - `bool` - shall the function recursively search the directory?
 /// - `hidden` - `bool` - shall the function **not** ignore dot-prefixed files and folders?
@@ -183,10 +326,10 @@ use std::path::PathBuf;
 /// ```rust
 /// let matches = match_files(dir, r"[a-z]+\.x", true, false); // -> matches = [a.x, c.x, b/aa.x]
 /// ```
-fn match_files(dir: PathBuf, pattern: &str, recurse: bool, hidden: bool) -> 
+fn match_files(dir: &Path, pattern: &str, recurse: bool, hidden: bool) -> 
 Vec<Result<DirEntry, walkdir::Error>> {
     let re: Regex = Regex::new(pattern).unwrap();
-    let mut wd: WalkDir = WalkDir::new(dir.as_path()).min_depth(1);
+    let mut wd: WalkDir = WalkDir::new(dir).min_depth(1);
     if !recurse {wd = wd.max_depth(1)}
     return wd.into_iter()
         .filter_entry(move |entry: &DirEntry| {
@@ -203,13 +346,13 @@ Vec<Result<DirEntry, walkdir::Error>> {
                 debug!("\tskipping other logic to maintain recursion.");
                 return true 
             }
-            let matched_regex: bool = re.captures(filename).is_some();
+            let matched_regex: bool = re.is_match(filename).unwrap();
             trace!("\tmatched regex: {matched_regex}");
             return is_unhidden && matched_regex;
         })
         .collect::<Vec<_>>() // collapse iterator to form vector with matches and directories
-        .into_iter() // generate new iterator
-        .filter(|e| {
+            .into_iter() // generate new iterator
+            .filter(|e| {
             let entry: &DirEntry = e.as_ref().unwrap();
             debug!("filtering {:#?}...", entry);
             return entry.metadata().unwrap().is_file();
@@ -217,15 +360,9 @@ Vec<Result<DirEntry, walkdir::Error>> {
         .collect::<Vec<_>>(); // collapse iterator to vec for posting
 }
 
-fn sed(target: PathBuf, pattern: &str, replacement: &str) -> DynResult<()> {
-    let query: Query = Query::regex(Regex::new(pattern).unwrap(), replacement);
-    let console: Console = Console::new();
-    let rp: FilePatcher = FilePatcher::new(&console, &target, &query).unwrap().unwrap();
-    return Ok(rp.run()?);
-}
+
 
 /// gets the current working directory as a [`PathBuf`]
 fn get_cwd() -> PathBuf {
     return std::env::current_dir().unwrap();
-
 }
