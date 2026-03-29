@@ -1,17 +1,14 @@
 //! Utility module for this cli project, supermodule for all utilies and home of static code for
 //! reuse within said utilities.
 
-// list of imports
-// use ignore::{WalkBuilder, DirEntry, Walk};
-use walkdir::{WalkDir, DirEntry,};
-use regex::Regex;
+// list of general imports
 use log::{error, debug, trace};
 use std::error::Error;
-use std::path::PathBuf;
 
 // list of submodules
 pub mod debug_utilities;
 pub mod hugin;
+pub mod exif;
 
 /// An alias for a dynamic error of any type
 pub type DynResult<T> = Result<T, Box<dyn Error>>;
@@ -165,6 +162,12 @@ fn test_pad_max() {
 
 // File Utilities
 
+// specific imports
+use regex::Regex;
+use ruplacer::{Console, FilePatcher, Query};
+use walkdir::{WalkDir, DirEntry,};
+use std::path::PathBuf;
+
 /// recursively searches a directory via [`Regex`] with `pattern`. Configured by arguments passed
 /// to it.
 /// # Arguments
@@ -212,6 +215,13 @@ Vec<Result<DirEntry, walkdir::Error>> {
             return entry.metadata().unwrap().is_file();
         })
         .collect::<Vec<_>>(); // collapse iterator to vec for posting
+}
+
+fn sed(target: PathBuf, pattern: &str, replacement: &str) -> DynResult<()> {
+    let query: Query = Query::regex(Regex::new(pattern).unwrap(), replacement);
+    let console: Console = Console::new();
+    let rp: FilePatcher = FilePatcher::new(&console, &target, &query).unwrap().unwrap();
+    return Ok(rp.run()?);
 }
 
 /// gets the current working directory as a [`PathBuf`]
