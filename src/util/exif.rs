@@ -4,7 +4,7 @@
 // imports
 use clap::{Args, Subcommand, ArgAction};
 use log::{error, warn, info, debug, trace};
-use std::process::{Command, Child};
+use std::process::Command;
 use std::error::Error;
 use walkdir::DirEntry;
 use fancy_regex::Regex;
