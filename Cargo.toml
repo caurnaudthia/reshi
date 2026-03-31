@@ -3,13 +3,12 @@ name = "reshi"
 version = "0.1.3-alpha"
 edition = "2024"
 
-[description]
-description = "a set of extensible command line utilities as used by wisteria"
-
 [dependencies]
 clap = { version = "4.5.56", features = ["derive"] }
 colog = "1.4.0"
 fancy-regex = "0.17.0"
 ignore = "0.4.25"
 log = "0.4.29"
+test-log = "0.2.19"
 walkdir = "2.5.0"
+zip = "8.4.0"

@@ -9,6 +9,9 @@ use std::collections::HashMap;
 use std::path::{PathBuf,Path};
 
 // list of submodules
+mod testing {
+    mod test_util;
+}
 pub mod debug_utilities;
 pub mod hugin;
 pub mod exif;
@@ -54,24 +57,6 @@ pub struct ExecutableScript {
 
 // string utilities
 
-/// calculates the length of a positive integer as a string.
-/// #  Arguments
-/// * `inp` - `usize` - positive integer as input.
-/// # Returns
-/// * `usize` - the length of `inp` as a string.
-/// # Example:
-/// ```rust
-/// let ex: usize = int_length(43) // -> ex = 2
-/// ```
-fn int_length(inp: usize) -> usize {
-    trace!("int_length({inp}) run!");
-    return (inp as f32).log10().floor() as usize + 1;
-}
-#[test]
-fn test_int_length() {
-    assert_eq!(int_length(112344), 6);
-}
-
 /// calculates the mode of a vector of strings.
 /// # Arguments
 /// * `v` - `&[String]` - vector slice of [`String`]s.
@@ -91,17 +76,26 @@ fn mode_string_vec(v: &[String]) -> String {
     let mut max_val: String = String::new();
     for (v, count) in modes.iter() {
         if count > &max_count {
-            max_count = *count;
+            debug!("\tmax_count {max_count} => {count}");
+            max_count = count.clone();
             max_val = v.to_string();
         }
     }
     return String::from(max_val);
 }
-#[test]
-fn test_mode() {
-    assert_eq!(mode_string_vec(&vec![String::from("test"), String::from("test"), String::from("one")]), "test");
-    assert_eq!(mode_string_vec(&vec![String::from("test"), String::from("test"), String::from("one"), String::from("one")]), "test");
-    assert_eq!(mode_string_vec(&vec![String::from("one"), String::from("one"), String::from("test"), String::from("test"), String::from("two"), String::from("two"), String::from("two")]), "two");
+
+/// calculates the length of a positive integer as a string.
+/// #  Arguments
+/// * `inp` - `usize` - positive integer as input.
+/// # Returns
+/// * `usize` - the length of `inp` as a string.
+/// # Example:
+/// ```rust
+/// let ex: usize = int_length(43) // -> ex = 2
+/// ```
+fn int_length(inp: usize) -> usize {
+    trace!("int_length({inp}) run!");
+    return (inp as f32).log10().floor() as usize + 1;
 }
 
 /// pads a positive integer to the given length. Throws an error if an invalid length is
@@ -138,18 +132,6 @@ fn pad_by_length(val: usize, len: usize) -> Result<String, &'static str> {
     out.push_str(&val.to_string());
     Ok(out)
 }
-#[test]
-fn test_pad_length() {
-    // case one: should error
-    match pad_by_length(999, 2) {
-        Ok(_) => panic!("failed to err on an input out of bounds"),
-        Err(e) => assert_eq!(e, "length mismatch."),
-    }
-    // case two: correct, no padding
-    assert_eq!(pad_by_length(999, 3).unwrap(), String::from("999"));
-    // case three: correct, with padding
-    assert_eq!(pad_by_length(9, 4).unwrap(), String::from("0009"));
-}
 
 /// pads a positive integer to the given range. Throws an error if an invalid range is
 /// encountered.
@@ -185,23 +167,6 @@ fn pad_by_max(val: usize, max: usize) -> Result<String, &'static str> {
     debug!("padding complete: prefix: {out}");
     out.push_str(&val.to_string());
     Ok(out)
-}
-#[test]
-fn test_pad_max() {
-    // case one: should error (out of length boundary)
-    match pad_by_max(245, 4) {
-        Ok(_) => panic!("failed to err on an input out of length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
-    }
-    // case two: should error (out of range boundary)
-    match pad_by_max(245, 123) {
-        Ok(_) => panic!("failed to err ona n input out of range bounds but in length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
-    }
-    // case three: correct, no padding
-    assert_eq!(pad_by_max(245, 246).unwrap(), String::from("245"));
-    // case four: correct, with binding
-    assert_eq!(pad_by_max(45, 123422).unwrap(), String::from("000045"));
 }
 
 // Selection Utilities
@@ -264,7 +229,7 @@ fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
 
 /// replaces text within a given file using a specific pattern. Scope is always global.
 /// # Arguments
-/// - `target` - [`PathBuf`] - the file to parse
+/// - `target` - &[`Path`] - the file to parse
 /// - `pattern` - `&str` - the string regex pattern
 /// - `replacement` - `&str` - the text to replace any matches
 /// # Returns
@@ -272,7 +237,7 @@ fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
 /// # Example
 /// for a file `example.txt` that contains a line `"this is the old text"`
 /// ```rust
-/// let _ = sed(PathBuf::from("example.txt"), r"old", "new"); // -> should replace old with new,
+/// let _ = sed(PathBuf::from("example.txt"), "old", "new"); // -> should replace old with new,
 ///                                                           // giving "this is the new text"
 /// ```
 fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
@@ -310,11 +275,33 @@ fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
 // File Utilities
 // specific imports
 use walkdir::{WalkDir, DirEntry,};
+use zip::{ZipArchive, read::ZipFile};
+
+/// a macro to simplify use of the buffered reader idiom.
+/// Arguments:
+/// `read_object` - [`impl Read`](Read) - the readable item to read
+/// `action` - `closure(String) -> Result` - the action to make.
+/// Returns:
+/// `impl Result` - the result of the action.
+macro_rules! buffered_read {
+    // reader object, action closure (str) -> ()
+    ($read_object:expr, $action:expr) => {
+        {
+            let mut r = BufReader::new($read_object);
+            let mut l = String::new();
+
+            while r.read_line(&mut l)? != 0 {
+                $action(&l)?;
+                l.clear();
+            }
+        }
+    };
+}
 
 /// recursively searches a directory via [`Regex`] with `pattern`. Configured by arguments passed
 /// to it.
 /// # Arguments
-/// - `dir` - [`Path`] - the directory to parse
+/// - `dir` - `&`[`Path`] - the directory to parse
 /// - `pattern` - `&str` - the string regex pattern
 /// - `recurse` - `bool` - shall the function recursively search the directory?
 /// - `hidden` - `bool` - shall the function **not** ignore dot-prefixed files and folders?
@@ -360,7 +347,56 @@ Vec<Result<DirEntry, walkdir::Error>> {
         .collect::<Vec<_>>(); // collapse iterator to vec for posting
 }
 
+/// extricate a single file from a zipped directory and write it to its parent directory
+/// Arguments
+/// `archive` - `&`[`Path`] - archive to extricate from
+/// `target` - `&str` - path within zip to search
+/// `overwrite` - `bool` - whether to overwrite any duplicates or not.
+fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<PathBuf> {
+    trace!("acquiring parent directory to file \"{archive:?}\"...");
+    let archiv_abs: &PathBuf = &archive.canonicalize()?;
+    let parent: &Path = archiv_abs.parent().unwrap(); 
+    let mut dest_path: PathBuf = PathBuf::from(parent);
+    dest_path.push(Path::new(target).file_name().unwrap());
+    debug!("acquired final destination candidate \"{dest_path:?}\"");
 
+    debug!("attempting to read zipfile \"{archive:?}\"...");
+    let zf: File = File::open(archive)?;
+    let mut archiv: ZipArchive<File> = ZipArchive::new(zf).unwrap();
+
+    debug!("attempting to search for target file \"{target}\"..."); 
+    let crosshair: ZipFile<File> = match archiv.by_name(target) {
+        Ok(file) => file,
+        Err(e) => {
+            error!("File \"{target}\" not found in archive.");
+            return Err(e.into());
+        }
+    };
+
+    debug!("opening buffers for crosshair \"{target}\" and bullseye file \"{dest_path:?}\"...");
+    let bullseye: File = match File::create_new(&dest_path) {
+        Ok(file) => file,
+        Err(e) => {
+            if overwrite {
+                File::create(&dest_path)?
+            } else {
+                error!("File \"{:?}\" already exists and overwrite is disabled!", &dest_path);
+                return Err(e.into());
+            }
+        }
+    };
+
+    let mut w: BufWriter<File> = BufWriter::new(bullseye);
+    debug!("reading from crosshair and writing to bullseye...");
+    buffered_read!(crosshair, |line| {
+        return write!(w, "{}", line);
+    });
+    debug!("operation complete; flushing write buffer...");
+    w.flush()?;
+    
+    info!("complete success!");
+    Ok(dest_path)
+}
 
 /// gets the current working directory as a [`PathBuf`]
 fn get_cwd() -> PathBuf {

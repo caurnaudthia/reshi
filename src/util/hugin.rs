@@ -24,7 +24,7 @@ impl super::Utility for HuginBatch {
         info!("Welcome to HuginBatch");
         trace!("Running on {self:#?}");
         let bind: PathBuf = self.dir.clone().unwrap_or(super::get_cwd());
-        let dir: &Path = bind.as_path();
+        let dir: &Path = &bind;
         debug!("Parsed working directory: {dir:#?}");
         let matches = super::match_files(
             dir, 
