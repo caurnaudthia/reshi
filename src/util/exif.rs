@@ -119,6 +119,39 @@ impl super::Utility for ExifBatch {
         let dir: &Path = &bind;
         debug!("Parsed working directory: {dir:#?}");
 
+        let mut scripts: Vec<super::ExecutableScript> = Vec::new();
+
+        fn queue_exif(
+            scripts: &mut Vec<super::ExecutableScript>, 
+            meta: &Path, 
+            parent: &Path) -> super::DynResult<()> {
+                debug!("generating temporary script file...");
+                let mut temp_f: PathBuf = parent.to_path_buf();
+                let temp: String = format!(".{}_temp.zsh", meta.file_stem().unwrap().to_str().unwrap());
+                trace!("filename: \"{}\"", temp);
+                temp_f.push(temp);
+
+                debug!("writing to temporary script file: {}...", temp_f.to_str().unwrap());
+                let mut w: BufWriter<File> = BufWriter::new(File::create(&temp_f)?);
+                let mut pir: PathBuf = parent.to_path_buf();
+                pir.push("*");
+
+                writeln!(w, "exiftool -overwrite_original -json=\"{}\" *", meta.to_str().unwrap())?;
+
+                w.flush()?;
+                debug!("finished writing to temporary script file: {}", temp_f.to_str().unwrap());
+
+                debug!("executing temporary script: {}...", temp_f.to_str().unwrap());
+                scripts.push(super::ExecutableScript {
+                    process: Command::new("zsh")
+                        .arg(&temp_f)
+                        .spawn()
+                        .expect("failed to start exiftool"),
+                    script: temp_f
+                });
+                Ok(())
+        }
+
         match mode {
             ExifBatchMode::Roll(args) => {
                 info!("Mode selected: Rollfilm");
@@ -137,7 +170,6 @@ impl super::Utility for ExifBatch {
                 let image_finder: Regex = Regex::new(format!(r"[^0-9]*[0-9][0-9]\.{}", &args.typ).as_str())?;
                 let prefix_finder: Regex = Regex::new(RF_IMG_PREFIX_QUERY)?;
 
-                let mut scripts: Vec<super::ExecutableScript> = Vec::new();
 
                 debug!("iterating metadata files...");
                 for mer in metadata_files {
@@ -203,38 +235,9 @@ impl super::Utility for ExifBatch {
                         &args.typ)?;
                     
                     debug!("adding current metadata file to proccess queue...");
-                    debug!("generating temporary script file...");
-                    let mut temp_f: PathBuf = parent.to_path_buf();
-                    let temp: String = format!(".{}_temp.zsh", meta.file_stem().unwrap().to_str().unwrap());
-                    trace!("filename: \"{}\"", temp);
-                    temp_f.push(temp);
-
-                    debug!("writing to temporary script file: {}...", temp_f.to_str().unwrap());
-                    let mut w: BufWriter<File> = BufWriter::new(File::create(&temp_f)?);
-                    let mut pir: PathBuf = parent.to_path_buf();
-                    pir.push("*");
-
-                    writeln!(w, "exiftool -overwrite_original -json=\"{}\" *", meta.to_str().unwrap())?;
-
-                    w.flush()?;
-                    debug!("finished writing to temporary script file: {}", temp_f.to_str().unwrap());
-
-                    debug!("executing temporary script: {}...", temp_f.to_str().unwrap());
-                    scripts.push(super::ExecutableScript {
-                        process: Command::new("zsh")
-                            .arg(&temp_f)
-                            .spawn()
-                            .expect("failed to start exiftool"),
-                        script: temp_f
-                    });
+                    queue_exif(&mut scripts, &meta, &parent)?;
                 }
 
-                info!("beginning await for metadata files...");
-                for mut script in scripts {
-                    let _ = script.process.wait().expect("failed to wait for child");
-                    debug!("removing script at: {}...", script.script.to_str().unwrap());
-                    remove_file(&script.script)?;
-                }
             }
 
             ExifBatchMode::Sheet(args) => {
@@ -253,9 +256,8 @@ impl super::Utility for ExifBatch {
                     return Err("no files found".into());
                 }
 
-                let mut children: Vec<Child> = Vec::new();
-
                 debug!("iterating sheet files...");
+                debug!("{:?}", sheets);
                 for shen in sheets {
                     let shefi: DirEntry = shen?;
                     let sheet: &Path = &shefi.path();
@@ -267,11 +269,11 @@ impl super::Utility for ExifBatch {
 
                     debug!("determining metadata source...");
                     let mut meta: PathBuf = PathBuf::from(parent);
-                    let meta_exists: &bool = &meta.exists();
                     meta.push(format!("{}.json", sheet_code));
+                    let meta_exists: bool = exists(&meta)?;
                     let mut archive: PathBuf = PathBuf::from(parent);
-                    let archiv_exists: bool = exists(&archive)?;
                     archive.push(format!("{}.{}", sheet_code, SF_DEF_ARCHIV));
+                    let archiv_exists: bool = exists(&archive)?;
                     debug!("(meta, archive) = ({meta:?}, {archive:?})");
                     debug!("(meta_exists, archiv_exists) = ({meta_exists}, {archiv_exists})");
 
@@ -280,12 +282,11 @@ impl super::Utility for ExifBatch {
                         break;
                     }
 
-                    if (*meta_exists && archiv_exists && args.overwrite)
+                    if (meta_exists && archiv_exists && args.overwrite)
                         || (!meta_exists && archiv_exists) {
                             debug!("zip extraction necessary... extricating...");
                             let temp_meta: PathBuf = super::snipe_file(&archive, SF_DEF_JSON, args.overwrite)?;
                             rename(&temp_meta, &meta)?;
-                            meta = temp_meta;
                             if args.destroy {
                                 debug!("zip extraction complete and configured to destroy... destroying...");
                                 remove_file(&archive)?;
@@ -302,24 +303,17 @@ impl super::Utility for ExifBatch {
                     )?;
 
                     debug!("queueing sheet...");
-                    children.push(
-                        Command::new("exiftool")
-                            .arg("-overwrite_original")
-                            .arg("-json")
-                            .arg(&meta)
-                            .arg(&sheet)
-                            .spawn()
-                            .expect("failed to start exiftool")
-                    );
-                }
-
-                info!("beinning await for final completion...");
-                for mut child in children {
-                    let _ = child.wait().expect("failed to wait for child");
+                    queue_exif(&mut scripts, &meta, &parent)?;
                 }
             }
         }
 
+        info!("beginning await for metadata files...");
+        for mut script in scripts {
+            let _ = script.process.wait().expect("failed to wait for child");
+            debug!("removing script at: {}...", script.script.to_str().unwrap());
+            remove_file(&script.script)?;
+        }
         Ok(())
     }
     fn display(&self) -> &str { return "exif"; }
