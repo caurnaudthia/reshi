@@ -1,0 +1,18 @@
+[General]
+Description=Normal panorama with multiblend, BigTIFF
+StepCount=2
+IntermediateImageType=tif
+
+[Step0]
+Description=Remapping images
+Type=remap
+Arguments=--bigtiff -v -r ldr -m TIFF_m
+
+[Step1]
+Description=Blending with multiblend
+Type=merge
+Input=all
+Program=multiblend
+Result=%prefix%.tif
+Arguments=--bigtiff --all-threads --output=%result% %input%
+WrapArgument=-w

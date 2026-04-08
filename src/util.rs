@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::{PathBuf,Path};
 
 // list of submodules
+#[cfg(test)]
 mod testing {
     mod test_util;
 }
@@ -171,57 +172,46 @@ fn pad_by_max(val: usize, max: usize) -> Result<String, &'static str> {
 
 // Selection Utilities
 use fancy_regex::Regex;
-use std::fs::File;
+use std::fs::{File, remove_file};
 use std::io::{prelude::*, BufReader, BufWriter};
 
 fn grep_one(target: &Path, pattern: &str) -> DynResult<String> {
+    debug!("--------------grep_one({target:?}, {pattern})---------------");
     let re: Regex = Regex::new(pattern).unwrap();
 
     debug!("entering file {target:#?} with read capabilities...");
-    let mut r: BufReader<File> = BufReader::new(File::open(target)?);
-    let mut line: String = String::new();
-
     let mut out: String = String::new();
-
-    debug!("entering read state...");
-    while r.read_line(&mut line)? != 0 {
-        let linestr: &str = line.as_str();
-        trace!("{}", linestr);
-        if re.is_match(linestr)? {
-            out = String::from(re.find(linestr)?.unwrap().as_str());
+    let mut found: bool = false;
+    buffered_read(File::open(target)?, |line| {
+        trace!("{}", &line);
+        if re.is_match(&line)? && !found {
+            out = String::from(re.find(&line)?.unwrap().as_str());
             trace!("\tmatch: {{ {} }}", out);
-            line.clear();
-            break;
+            found = true;
         }
-        line.clear();
-    }
-
-    if out.len() == 0 { return Err::<String, Box<dyn Error>>("no matches found.".into()) }
+        Ok(())
+    })?;
+    if !found { return Err("no matches found.".into()); }
     Ok(out)
 }
 
 fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
+    debug!("--------------grep_all({target:?}, {pattern})---------------");
     let re: Regex = Regex::new(pattern).unwrap();
 
     debug!("entering file {target:#?} with read capabilities...");
-    let mut r: BufReader<File> = BufReader::new(File::open(target)?);
-    let mut line: String = String::new();
-
     let mut out: Vec<String> = Vec::new();
-
-    debug!("entering read state...");
-    while r.read_line(&mut line)? != 0 {
-        let linestr: &str = line.as_str();
-        trace!("{}", linestr);
-        if re.is_match(linestr)? {
-            for mat in re.find_iter(linestr) {
-                let matchstr: &str = mat.unwrap().as_str();
-                trace!("\tmatch: {{ {} }}", matchstr);
-                out.push(String::from(matchstr));
+    buffered_read(File::open(target)?, |line| {
+        trace!("{}", &line);
+        if re.is_match(&line)? {
+            for mat in re.find_iter(&line) {
+                let match_str: &str = mat.unwrap().as_str();
+                trace!("\tmatch: {{ {} }}", match_str);
+                out.push(String::from(match_str));
             }
         }
-        line.clear();
-    }
+        Ok(())
+    })?;
 
     if out.len() == 0 { return Err::<Vec<String>, Box<dyn Error>>("no matches found.".into()) }
     Ok(out)
@@ -241,6 +231,7 @@ fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
 ///                                                           // giving "this is the new text"
 /// ```
 fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
+    debug!("-------------------sed({target:?}, {pattern:?}, {replacement:?})------------------");
     let re: Regex = Regex::new(pattern).unwrap();
     debug!("opening file {target:#?} with read capabilities...");
     let mut r: BufReader<File> = BufReader::new(File::open(target)?);
@@ -248,6 +239,7 @@ fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
 
     let mut new_contents: Vec<String> = Vec::new();
     let mut replacement_count: usize = 0;
+
 
     debug!("entering file {target:#?}...");
     while r.read_line(&mut line)? != 0 {
@@ -264,11 +256,11 @@ fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
         trace!("\t{line}");
         write!(w, "{}", line)?;
     }
-    debug!("finishsed writing... flushing...");
+    debug!("finished writing... flushing...");
     w.flush()?;
     debug!("completed!");
 
-    info!("found and replaced {replacement_count} instances of {pattern}");
+    info!("found and replaced {replacement_count} {} of {pattern}", if replacement_count == 1 {"instance"} else {"instances"});
     return Ok(PathBuf::from(target));
 }
 
@@ -277,25 +269,26 @@ fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
 use walkdir::{WalkDir, DirEntry,};
 use zip::{ZipArchive, read::ZipFile};
 
-/// a macro to simplify use of the buffered reader idiom.
-/// Arguments:
-/// `read_object` - [`impl Read`](Read) - the readable item to read
-/// `action` - `closure(String) -> Result` - the action to make.
-/// Returns:
-/// `impl Result` - the result of the action.
-macro_rules! buffered_read {
-    // reader object, action closure (str) -> ()
-    ($read_object:expr, $action:expr) => {
-        {
-            let mut r = BufReader::new($read_object);
-            let mut l = String::new();
+/// performs a buffered read on a given [`Read`] object. Analagous to calling `filter()` on an [`Iterator`].
+/// # Arguments
+/// - `read_object` - `impl `[`Read`] - the object to read. Usually some sort of [`File`].
+/// - `action` - `FnMut(&String) -> DynResult<()>` - action to perform on each item wtihin the `read_object`
+/// # Returns
+/// - `DynResult<()>` - success or failure.
+/// # Example
+/// ```rust
+/// buffered_read(File::open(example_file_path)?, |line| {println!("{}", line)})?;
+/// ```
+fn buffered_read<F: FnMut(&String) -> DynResult<()>>(read_object: impl Read, mut action: F) -> DynResult<()> {
+    let mut r = BufReader::new(read_object);
+    let mut l = String::new();
 
-            while r.read_line(&mut l)? != 0 {
-                $action(&l)?;
-                l.clear();
-            }
-        }
-    };
+    while r.read_line(&mut l)? != 0 {
+        action(&l)?;
+        l.clear();
+    }
+
+    Ok(())
 }
 
 /// recursively searches a directory via [`Regex`] with `pattern`. Configured by arguments passed
@@ -356,8 +349,7 @@ fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<PathBu
     trace!("acquiring parent directory to file \"{archive:?}\"...");
     let archiv_abs: &PathBuf = &archive.canonicalize()?;
     let parent: &Path = archiv_abs.parent().unwrap(); 
-    let mut dest_path: PathBuf = PathBuf::from(parent);
-    dest_path.push(Path::new(target).file_name().unwrap());
+    let dest_path: PathBuf = parent.join(Path::new(target).file_name().unwrap());
     debug!("acquired final destination candidate \"{dest_path:?}\"");
 
     debug!("attempting to read zipfile \"{archive:?}\"...");
@@ -388,9 +380,10 @@ fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<PathBu
 
     let mut w: BufWriter<File> = BufWriter::new(bullseye);
     debug!("reading from crosshair and writing to bullseye...");
-    buffered_read!(crosshair, |line| {
-        return write!(w, "{}", line);
-    });
+    buffered_read(crosshair, |line| {
+        write!(w, "{}", line)?;
+        Ok(())
+    })?;
     debug!("operation complete; flushing write buffer...");
     w.flush()?;
     
@@ -401,4 +394,37 @@ fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<PathBu
 /// gets the current working directory as a [`PathBuf`]
 fn get_cwd() -> PathBuf {
     return std::env::current_dir().unwrap();
+}
+
+// process functions
+
+use std::process::Command;
+
+fn await_children<F: Fn(Child) -> ()>(children: Vec<Child>, msg: &str, action: &F) -> DynResult<()> {
+    for mut child in children {
+        let _ = child.wait().expect(msg);
+        action(child);
+    }
+    Ok(())
+}
+
+fn queue_script(scripts: &mut Vec<ExecutableScript>, script: &Path, msg: &str) -> DynResult<()> {
+    scripts.push(ExecutableScript {
+        process: Command::new(std::env::var("SHELL").unwrap())
+            .arg(&script)
+            .spawn()
+            .expect(msg),
+        script: PathBuf::from(script)
+    });
+    Ok(())
+}
+
+fn await_scripts<F: Fn(ExecutableScript) -> ()>(scripts: Vec<ExecutableScript>, msg: &str, action: &F) -> DynResult<()> {
+    for mut script in scripts {
+        let _ = script.process.wait().expect(msg);
+        debug!("removing script at: {}..", &script.script.to_str().unwrap());
+        remove_file(&script.script)?;
+        action(script);
+    }
+    Ok(())
 }

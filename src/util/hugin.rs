@@ -44,9 +44,7 @@ impl super::Utility for HuginBatch {
                 .spawn()
                 .expect("failed to start hugin"));
         }
-        for mut child in children {
-            let _ = child.wait().expect("failed to wait for child");
-        }
+        super::await_children(children, "failed to wait for hugin", &|_| {})?;
         Ok(())
     }
     

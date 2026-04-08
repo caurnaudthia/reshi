@@ -1,0 +1,9 @@
+[General]
+Description=Normal panorama, BigTIFF
+StepCount=1
+IntermediateImageType=tif
+
+[Step0]
+Description=Remapping images
+Type=remap
+Arguments=--bigtiff -v -r ldr -m TIFF
