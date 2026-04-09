@@ -1,9 +1,9 @@
 #![warn(missing_docs)]
 //! wisteria's cli utility processing executable.
 //! # To add a new module:
-//! 1. implement [`Utility`] with the code that is desired to be run.
+//! 1. implement [`Executable`] with the code that is desired to be run.
 //! 2. add an option in [`Commands`] that has a bound `struct` with your desired implementation of
-//!    [`Utility`].
+//!    [`Executable`].
 //! 3. in [`main`], add a `match` case for your new `struct` following the format
 //!    `Commands::Example(exe) => execute(exe)?,`
 
@@ -13,18 +13,22 @@ use log::{warn, info, debug};
 
 // modules
 mod util;
+mod executable;
+mod executables;
+mod arg_def;
 
 // local imports
-// util imports
-use crate::util::{Utility, DynResult};
+// util
+use crate::util::DynResult;
 // subcommands
-use crate::util::{debug_utilities, hugin, exif};
+use crate::executable::execute;
+use crate::executables::{debug_utilities, hugin, exif};
 
 /// Aggregation of various CLI utilities.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// utility to run
+    /// executable to run
     #[command(subcommand)]
     command: Commands,
 }
@@ -47,18 +51,6 @@ enum Commands {
     Sed(debug_utilities::Sed),
     #[command(hide=true)]
     Grep(debug_utilities::Grep),
-}
-
-/// takes in a [`Utility`] and returns it back after calling its
-/// [`display`](`crate::util::Utility::display`) function.
-/// # Arguments
-/// * `target` - `&impl Utility`: the [`Utility`] in question.
-/// # Returns
-/// * `&dyn Utility` - a reference to the reference passed into this function.
-fn execute(target: &impl Utility) -> DynResult<()> {
-    info!("matched executable: {}", target.display());
-    target.exec()?;
-    Ok(())
 }
 
 /// Primary running function of the project.

@@ -9,7 +9,7 @@ use walkdir::WalkDir;
 use crate::util::DynResult;
 
 fn equate_vec<T: PartialEq + std::fmt::Debug>(left: Vec<T>, right: Vec<T>) -> bool {
-    trace!("equate_vec({left:?}, {right:?})");
+    trace!("------------equate_vec({left:?}, {right:?})-----------");
     if left.len() != right.len() { return false; }
     for i in 0..left.len() {
         if left.get(i) != right.get(i) { return false; }
@@ -61,63 +61,10 @@ fn restore(backup: &str, dest: &str) -> DynResult<()> {
     Ok(())
 }
 
-// STRING FUNCTIONS SECTION
-
-#[test]
-fn test_mode() {
-    use crate::util::mode_string_vec;
-    info!("one");
-    assert_eq!(mode_string_vec(&vec![String::from("test"), String::from("test"), String::from("one")]), "test");
-    info!("two");
-    assert_eq!(mode_string_vec(&vec![String::from("one"), String::from("one"), String::from("test"), String::from("test"), String::from("two"), String::from("two"), String::from("two")]), "two");
-}
-
-#[test]
-fn test_int_length() {
-    use crate::util::int_length;
-    assert_eq!(int_length(112344), 6);
-}
-
-#[test]
-fn test_pad_length() {
-    use crate::util::pad_by_length;
-
-    info!("case one: out of bounds; should error");
-    match pad_by_length(999, 2) {
-        Ok(_) => panic!("failed to err on an input out of bounds"),
-        Err(e) => assert_eq!(e, "length mismatch."),
-    }
-    info!("case two: correct, no padding");
-    assert_eq!(pad_by_length(999, 3).unwrap(), String::from("999"));
-    info!("case three: correct, with padding");
-    assert_eq!(pad_by_length(9, 4).unwrap(), String::from("0009"));
-}
-
-#[test]
-fn test_pad_max() {
-    use crate::util::pad_by_max;
-
-    info!("case one: should error (out of length boundary)");
-    match pad_by_max(245, 4) {
-        Ok(_) => panic!("failed to err on an input out of length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
-    }
-    info!("case two: should error (out of range boundary)");
-    match pad_by_max(245, 123) {
-        Ok(_) => panic!("failed to err ona n input out of range bounds but in length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
-    }
-    info!("case three: correct, no padding");
-    assert_eq!(pad_by_max(245, 246).unwrap(), String::from("245"));
-
-    info!("case four: correct, with binding");
-    assert_eq!(pad_by_max(45, 123422).unwrap(), String::from("000045"));
-}
-
 #[test]
 fn test_grep() -> DynResult<()> {
     use std::fs::read_to_string;
-    use crate::util::{grep_one, grep_all};
+    use crate::util::file_ops::{grep_one, grep_all};
 
     fn res() {
         let _ = restore("test/backup-grep/", "test/grep");
@@ -177,7 +124,7 @@ fn test_grep() -> DynResult<()> {
 #[test]
 fn test_sed() -> DynResult<()> {
     use std::fs::read_to_string;
-    use crate::util::sed;
+    use crate::util::file_ops::sed;
 
     fn res() {
         let _ = restore("test/backup-sed", "test/sed");
@@ -222,7 +169,7 @@ fn test_sed() -> DynResult<()> {
 fn test_snipe_file() -> DynResult<()> {
     use std::path::PathBuf;
     use std::fs::read_to_string;
-    use crate::util::snipe_file;
+    use crate::util::file_ops::snipe_file;
 
     restore("test/backup-zip", "test/zip")?;
 

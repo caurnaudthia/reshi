@@ -12,6 +12,13 @@ use std::io::{prelude::*, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+// internal imports
+use crate::executable::Executable;
+use crate::executable::{ExecutableScript, queue_script, await_scripts};
+use crate::util::DynResult;
+use crate::util::string::{mode_string_vec};
+use crate::util::file_ops::{get_cwd, match_files, sed, snipe_file};
+
 // const args
 const RF_DEF_TYP: &str = "dng";
 
@@ -105,25 +112,25 @@ struct SheetArgs {
 }
 
 
-impl super::Utility for ExifBatch {
+impl Executable for ExifBatch {
     /// executes this utility.
-    fn exec(&self) -> super::DynResult<()> {
+    fn exec(&self) -> DynResult<()> {
         info!("Welcome to ExifBatch");
         trace!("Running on {self:#?}");
         debug!("processing mode of execution");
         let def: &ExifBatchMode = &*DEFAULT_MODE;
         let mode: &ExifBatchMode = &self.mode.clone().unwrap_or(def.clone());
         debug!("process complete, mode: {mode:#?}");
-        let bind: PathBuf = self.dir.clone().unwrap_or(super::get_cwd());
+        let bind: PathBuf = self.dir.clone().unwrap_or(get_cwd());
         let dir: &Path = &bind;
         debug!("Parsed working directory: {dir:#?}");
 
-        let mut scripts: Vec<super::ExecutableScript> = Vec::new();
+        let mut scripts: Vec<ExecutableScript> = Vec::new();
 
         fn queue_exif(
-            scripts: &mut Vec<super::ExecutableScript>, 
+            scripts: &mut Vec<ExecutableScript>, 
             meta: &Path, 
-            parent: &Path) -> super::DynResult<()> {
+            parent: &Path) -> DynResult<()> {
                 debug!("generating temporary script file...");
                 let temp: String = format!(".{}_temp.zsh", meta.file_stem().unwrap().to_str().unwrap());
                 trace!("filename: \"{}\"", temp);
@@ -138,7 +145,7 @@ impl super::Utility for ExifBatch {
                 debug!("finished writing to temporary script file: {}", temp_f.to_str().unwrap());
 
                 debug!("executing temporary script: {}...", temp_f.to_str().unwrap());
-                super::queue_script(scripts, &temp_f, "failed to start exiftool")?;
+                queue_script(scripts, &temp_f, "failed to start exiftool")?;
                 Ok(())
         }
 
@@ -146,7 +153,7 @@ impl super::Utility for ExifBatch {
             ExifBatchMode::Roll(args) => {
                 info!("Mode selected: Rollfilm");
                 debug!("processing metadata search with query {}", &args.database_query);
-                let metadata_files = super::match_files(
+                let metadata_files = match_files(
                     dir, 
                     &args.database_query, 
                     self.recurse, 
@@ -170,7 +177,7 @@ impl super::Utility for ExifBatch {
                     debug!("current metadata file: {:?}", meta);
 
                     trace!("checking metadata quantity,,,");
-                    let qty: usize = super::match_files(
+                    let qty: usize = match_files(
                         parent,
                         RF_DEF_DB_EX_QUERY,
                         false, self.hidden) .len();
@@ -179,7 +186,7 @@ impl super::Utility for ExifBatch {
                     }
 
                     debug!("collecting image filepaths,,,");
-                    let images: Vec<PathBuf> = super::match_files(
+                    let images: Vec<PathBuf> = match_files(
                         parent, 
                         format!(".*\\.{}", &args.typ).as_str(), 
                         false, 
@@ -197,7 +204,7 @@ impl super::Utility for ExifBatch {
                     }
 
                     debug!("collecting and computing mode of filepath prefixes,,,");
-                    let prefix: String = super::mode_string_vec(
+                    let prefix: String = mode_string_vec(
                             &images.clone().into_iter()
                             .filter_map(|e| {
                                 Some(String::from(
@@ -213,10 +220,10 @@ impl super::Utility for ExifBatch {
                     debug!("\t{}", prefix);
 
                     debug!("overwriting metadata prefixes...");
-                    super::sed(meta, RF_JSON_PREF_QUERY, prefix.as_str())?;
+                    sed(meta, RF_JSON_PREF_QUERY, prefix.as_str())?;
                     
                     debug!("overwriting metadata types...");
-                    super::sed(
+                    sed(
                         meta, 
                         format!("{}{}{}", 
                             RF_JSON_TYP_QUERY_1,
@@ -236,7 +243,7 @@ impl super::Utility for ExifBatch {
                 let sheet_query: String = format!(r"{}{}", &args.extraction_query, &args.typ);
 
                 debug!("processing sheet search with query {}...", &sheet_query);
-                let sheets = super::match_files(
+                let sheets = match_files(
                     dir,
                     &sheet_query.as_str(),
                     self.recurse,
@@ -275,7 +282,7 @@ impl super::Utility for ExifBatch {
                     if (meta_exists && archiv_exists && args.overwrite)
                         || (!meta_exists && archiv_exists) {
                             debug!("zip extraction necessary... extricating...");
-                            let temp_meta: PathBuf = super::snipe_file(&archive, SF_DEF_JSON, args.overwrite)?;
+                            let temp_meta: PathBuf = snipe_file(&archive, SF_DEF_JSON, args.overwrite)?;
                             rename(&temp_meta, &meta)?;
                             if args.destroy {
                                 debug!("zip extraction complete and configured to destroy... destroying...");
@@ -285,7 +292,7 @@ impl super::Utility for ExifBatch {
                     debug!("metadata source acquired at: {:?}", &meta);
 
                     debug!("patching metadata...");
-                    super::sed(
+                    sed(
                         &meta, 
                         SF_JSON_QUERY, 
                         sheet.file_name().unwrap()
@@ -299,7 +306,7 @@ impl super::Utility for ExifBatch {
         }
 
         info!("beginning await for metadata files...");
-        super::await_scripts(scripts, "failed to wait for exiftool", &|_| {})?;
+        await_scripts(scripts, "failed to wait for exiftool", &|_| {})?;
         Ok(())
     }
     fn display(&self) -> &str { return "exif"; }

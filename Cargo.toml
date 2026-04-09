@@ -8,11 +8,9 @@ clap = { version = "4.5.56", features = ["derive"] }
 colog = "1.4.0"
 dirs = "6.0.0"
 fancy-regex = "0.17.0"
-ignore = "0.4.25"
 log = "0.4.29"
 walkdir = "2.5.0"
 zip = "8.4.0"
 
 [dev-dependencies]
 test-log = "0.2.19"
-file_diff = "1.0.0"

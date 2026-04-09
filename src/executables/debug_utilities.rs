@@ -1,5 +1,14 @@
+//! hidden executables to test the function of code in this project.
+
+// extern imports
 use clap::{Args, ArgAction};
 use std::path::{PathBuf};
+
+// intern imports
+use crate::executable::Executable;
+use crate::util::DynResult;
+use crate::util::string::{pad_by_max};
+use crate::util::file_ops::{match_files, sed, grep_all, grep_one};
 
 /// Pads a number given a range
 #[derive(Args, Debug)]
@@ -9,9 +18,9 @@ pub struct Pad{
     /// maximum number in the range to be padded.
     max: usize,
 }
-impl super::Utility for Pad{
-    fn exec(&self) -> super::DynResult<()> {
-        println!("{}", super::pad_by_max(self.val, self.max)?);
+impl Executable for Pad{
+    fn exec(&self) -> DynResult<()> {
+        println!("{}", pad_by_max(self.val, self.max)?);
         Ok(())
     }
     fn display(&self) -> &str {
@@ -31,8 +40,8 @@ pub struct Count{
     recurse: bool,
 }
 
-impl super::Utility for Count{
-    fn exec(&self) -> super::DynResult<()> {
+impl Executable for Count{
+    fn exec(&self) -> DynResult<()> {
         let path: PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
@@ -40,7 +49,7 @@ impl super::Utility for Count{
         } else {
             path = cwd;
         }
-        println!("{}", super::match_files(path.as_path(), self.pattern.as_str(), self.recurse, false).len());
+        println!("{}", match_files(path.as_path(), self.pattern.as_str(), self.recurse, false).len());
         Ok(())
     }
     fn display(&self) -> &str { return "count"; }
@@ -57,8 +66,8 @@ pub struct Match{
     #[arg(short, long, default_value_t = false, action = clap::ArgAction::SetTrue)]
     recurse: bool,
 }
-impl super::Utility for Match {
-    fn exec(&self) -> super::DynResult<()> {
+impl Executable for Match {
+    fn exec(&self) -> DynResult<()> {
         let path: PathBuf;
         let cwd: PathBuf = std::env::current_dir().unwrap();
         if let Some(buf) = &self.dest {
@@ -66,7 +75,7 @@ impl super::Utility for Match {
         } else {
             path = cwd;
         }
-        for mat in super::match_files(path.as_path(), self.pattern.as_str(), self.recurse, false) {
+        for mat in match_files(path.as_path(), self.pattern.as_str(), self.recurse, false) {
             println!("{}", mat?.file_name().to_str().unwrap());
         }
         Ok(())
@@ -84,9 +93,9 @@ pub struct Sed{
     /// replacement
     replacement: String,
 }
-impl super::Utility for Sed {
-    fn exec(&self) -> super::DynResult<()> {
-        super::sed(&self.target.as_path(), &self.pattern.as_str(), &self.replacement.as_str())?;
+impl Executable for Sed {
+    fn exec(&self) -> DynResult<()> {
+        sed(&self.target.as_path(), &self.pattern.as_str(), &self.replacement.as_str())?;
         Ok(())
     }
     fn display(&self) -> &str { return "sed"; }
@@ -102,12 +111,12 @@ pub struct Grep{
     /// pattern to match
     pattern: String, 
 }
-impl super::Utility for Grep {
-    fn exec(&self) -> super::DynResult<()> {
+impl Executable for Grep {
+    fn exec(&self) -> DynResult<()> {
         if self.mode_all {
-            println!("{:?}", super::grep_all(&self.target.as_path(), &self.pattern.as_str())?)
+            println!("{:?}", grep_all(&self.target.as_path(), &self.pattern.as_str())?)
         } else {
-            println!("{:?}", super::grep_one(&self.target.as_path(), &self.pattern.as_str())?)
+            println!("{:?}", grep_one(&self.target.as_path(), &self.pattern.as_str())?)
         }
         Ok(())
     }
