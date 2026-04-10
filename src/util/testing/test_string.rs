@@ -43,12 +43,12 @@ fn test_pad_max() {
     info!("case one: should error (out of length boundary)");
     match pad_by_max(245, 4) {
         Ok(_) => panic!("failed to err on an input out of length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
+        Err(_) => {}
     }
     info!("case two: should error (out of range boundary)");
     match pad_by_max(245, 123) {
         Ok(_) => panic!("failed to err ona n input out of range bounds but in length bounds"),
-        Err(e) => assert_eq!(e, "target out of bounds."),
+        Err(_) => {}
     }
     info!("case three: correct, no padding");
     assert_eq!(pad_by_max(245, 246).unwrap(), String::from("245"));

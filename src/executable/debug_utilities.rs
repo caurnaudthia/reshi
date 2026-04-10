@@ -5,7 +5,7 @@ use clap::{Args, ArgAction};
 use std::path::{PathBuf};
 
 // intern imports
-use crate::executable::Executable;
+use super::Executable;
 use crate::util::DynResult;
 use crate::util::string::{pad_by_max};
 use crate::util::file_ops::{match_files, sed, grep_all, grep_one};
@@ -23,9 +23,7 @@ impl Executable for Pad{
         println!("{}", pad_by_max(self.val, self.max)?);
         Ok(())
     }
-    fn display(&self) -> &str {
-        return "pad";
-    }
+    fn display(&self) -> &'static str { "pad" }
 }
 
 /// greps cwd for a given pattern and returns count
@@ -49,10 +47,10 @@ impl Executable for Count{
         } else {
             path = cwd;
         }
-        println!("{}", match_files(path.as_path(), self.pattern.as_str(), self.recurse, false).len());
+        println!("{}", match_files(path.as_path(), self.pattern.as_str(), self.recurse, false)?.len());
         Ok(())
     }
-    fn display(&self) -> &str { return "count"; }
+    fn display(&self) -> &'static str { "count" }
 }
 
 /// greps cwd for a given pattern and prints all
@@ -75,12 +73,12 @@ impl Executable for Match {
         } else {
             path = cwd;
         }
-        for mat in match_files(path.as_path(), self.pattern.as_str(), self.recurse, false) {
+        for mat in match_files(path.as_path(), self.pattern.as_str(), self.recurse, false)? {
             println!("{}", mat?.file_name().to_str().unwrap());
         }
         Ok(())
     }
-    fn display(&self) -> &str { return "match"; }
+    fn display(&self) -> &'static str { "match" }
 }
 
 /// seds a given file
@@ -95,10 +93,10 @@ pub struct Sed{
 }
 impl Executable for Sed {
     fn exec(&self) -> DynResult<()> {
-        sed(&self.target.as_path(), &self.pattern.as_str(), &self.replacement.as_str())?;
+        sed(self.target.as_path(), self.pattern.as_str(), self.replacement.as_str())?;
         Ok(())
     }
-    fn display(&self) -> &str { return "sed"; }
+    fn display(&self) -> &'static str { "sed" }
 }
 
 /// greps a given file for all matches
@@ -114,12 +112,12 @@ pub struct Grep{
 impl Executable for Grep {
     fn exec(&self) -> DynResult<()> {
         if self.mode_all {
-            println!("{:?}", grep_all(&self.target.as_path(), &self.pattern.as_str())?)
+            println!("{:?}", grep_all(self.target.as_path(), self.pattern.as_str())?);
         } else {
-            println!("{:?}", grep_one(&self.target.as_path(), &self.pattern.as_str())?)
+            println!("{:?}", grep_one(self.target.as_path(), self.pattern.as_str())?);
         }
         Ok(())
     }
-    fn display(&self) -> &str { return "grep"; }
+    fn display(&self) -> &'static str { "grep" }
 }
 

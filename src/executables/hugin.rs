@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 // local imports
 use crate::executable::Executable;
-use crate::executable::await_children;
+use crate::executable::process::await_children;
 use crate::util::DynResult;
 use crate::util::file_ops::{get_cwd, match_files};
 
@@ -36,9 +36,9 @@ impl Executable for HuginBatch {
             dir, 
             r".*\.pto", 
             self.recurse, 
-            self.hidden)
+            self.hidden)?
                 .into_iter()
-                .filter_map(|e| Some(e.unwrap().into_path()));
+                .map(|e| e.unwrap().into_path());
         let mut children: Vec<Child> = Vec::new();
         for mat in matches {
             debug!("executing {mat:#?}");
@@ -55,5 +55,5 @@ impl Executable for HuginBatch {
     }
     
     /// returns string to be displayed in logging
-    fn display(&self) -> &str { return "HuginBatch"; }
+    fn display(&self) -> &str { "HuginBatch" }
 }

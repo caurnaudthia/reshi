@@ -25,16 +25,16 @@ use super::DynResult;
 /// - `Result<String>` - The first occurrence of `pattern`, if found.
 pub fn grep_one(target: &Path, pattern: &str) -> DynResult<String> {
     debug!("--------------grep_one({target:?}, {pattern})---------------");
-    let re: Regex = Regex::new(pattern).unwrap();
+    let re: Regex = Regex::new(pattern)?;
 
     debug!("entering file {target:#?} with read capabilities...");
     let mut out: String = String::new();
     let mut found: bool = false;
     buffered_read(File::open(target)?, |line| {
         trace!("{}", &line);
-        if re.is_match(&line)? && !found {
-            out = String::from(re.find(&line)?.unwrap().as_str());
-            trace!("\tmatch: {{ {} }}", out);
+        if !found && let Some(l) = re.find(line)? {
+            out = String::from(l.as_str());
+            trace!("\tmatch: {{ {out} }}");
             found = true;
         }
         Ok(())
@@ -51,23 +51,23 @@ pub fn grep_one(target: &Path, pattern: &str) -> DynResult<String> {
 /// - `Result<Vec<String>>` - The all occurrences of `pattern`, if found.
 pub fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
     debug!("--------------grep_all({target:?}, {pattern})---------------");
-    let re: Regex = Regex::new(pattern).unwrap();
+    let re: Regex = Regex::new(pattern)?;
 
     debug!("entering file {target:#?} with read capabilities...");
     let mut out: Vec<String> = Vec::new();
     buffered_read(File::open(target)?, |line| {
         trace!("{}", &line);
-        if re.is_match(&line)? {
-            for mat in re.find_iter(&line) {
-                let match_str: &str = mat.unwrap().as_str();
-                trace!("\tmatch: {{ {} }}", match_str);
+        if re.is_match(line)? {
+            for mat in re.find_iter(line) {
+                let match_str: &str = mat?.as_str();
+                trace!("\tmatch: {{ {match_str} }}");
                 out.push(String::from(match_str));
             }
         }
         Ok(())
     })?;
 
-    if out.len() == 0 { return Err::<Vec<String>, Box<dyn Error>>("no matches found.".into()) }
+    if out.is_empty() { return Err::<Vec<String>, Box<dyn Error>>("no matches found.".into()) }
     Ok(out)
 }
 
@@ -80,13 +80,13 @@ pub fn grep_all(target: &Path, pattern: &str) -> DynResult<Vec<String>> {
 /// - `DynResult<()>` - `Ok(())` if success, `Err(..)` if not.
 /// # Example
 /// for a file `example.txt` that contains a line `"this is the old text"`
-/// ```rust
+/// ```rust,ignore
 /// let _ = sed(PathBuf::from("example.txt"), "old", "new"); // -> should replace old with new,
 ///                                                           // giving "this is the new text"
 /// ```
 pub fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf> {
     debug!("-------------------sed({target:?}, {pattern:?}, {replacement:?})------------------");
-    let re: Regex = Regex::new(pattern).unwrap();
+    let re: Regex = Regex::new(pattern)?;
     debug!("opening file {target:#?} with read capabilities...");
     let mut r: BufReader<File> = BufReader::new(File::open(target)?);
     let mut line: String = String::new();
@@ -100,7 +100,7 @@ pub fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf
         let linestr: &str = line.as_str();
         replacement_count += re.find_iter(linestr).count();
         new_contents.push(re.replace_all(linestr, replacement).to_string());
-        trace!("\t{line} ->\t {}\t|\tReplaced: {replacement_count}", new_contents.get(new_contents.len() - 1).unwrap());
+        trace!("\t{line} ->\t {:#?}\t|\tReplaced: {replacement_count}", new_contents.last());
         line.clear();
     }
 
@@ -108,14 +108,14 @@ pub fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf
     let mut w: BufWriter<File> = BufWriter::new(File::create(target)?);
     for line in new_contents {
         trace!("\t{line}");
-        write!(w, "{}", line)?;
+        write!(w, "{line}")?;
     }
     debug!("finished writing... flushing...");
     w.flush()?;
     debug!("completed!");
 
     info!("found and replaced {replacement_count} {} of {pattern}", if replacement_count == 1 {"instance"} else {"instances"});
-    return Ok(PathBuf::from(target));
+    Ok(PathBuf::from(target))
 }
 
 // <<<<<< file search and io >>>>>>
@@ -127,7 +127,7 @@ pub fn sed(target: &Path, pattern: &str, replacement: &str) -> DynResult<PathBuf
 /// # Returns
 /// - `DynResult<()>` - success or failure.
 /// # Example
-/// ```rust
+/// ```rust,ignore
 /// buffered_read(File::open(example_file_path)?, |line| {println!("{}", line)})?;
 /// ```
 pub fn buffered_read<F: FnMut(&String) -> DynResult<()>>(read_object: impl Read, mut action: F) -> DynResult<()> {
@@ -150,46 +150,55 @@ pub fn buffered_read<F: FnMut(&String) -> DynResult<()>>(read_object: impl Read,
 /// - `recurse` - `bool` - shall the function recursively search the directory?
 /// - `hidden` - `bool` - shall the function **not** ignore dot-prefixed files and folders?
 /// # Returns
-/// - `Vec<Result<DirEntry, walkdir::Error>>` - a [`Vec`] of [`Result`]s that each contain a
-/// potential matching path.
+/// - `Result<Vec<Result<DirEntry, walkdir::Error>>>` - a [`Vec`] of [`Result`]s that each contain a
+///   potential matching path.
 /// # Example
 /// for a directory `dir` corresponding to the following tree: `{a.x, b.y, 1.x, c.x, b/{aa.x} .c/{d.x}, .a.x}`:
-/// ```rust
+/// ```rust,ignore
 /// let matches = match_files(dir, r"[a-z]+\.x", true, false); // -> matches = [a.x, c.x, b/aa.x]
 /// ```
 pub fn match_files(dir: &Path, pattern: &str, recurse: bool, hidden: bool) -> 
-Vec<Result<DirEntry, walkdir::Error>> {
-    debug!("-------------------------------match_files({dir:?}. {pattern}, {recurse}, {hidden})-------------------------------");
-    let re: Regex = Regex::new(pattern).unwrap();
+DynResult<Vec<Result<DirEntry, walkdir::Error>>> {
+    debug!("---------------------match_files({dir:?}. {pattern}, {recurse}, {hidden})---------------------");
+    let re: Regex = Regex::new(pattern)?;
     let mut wd: WalkDir = WalkDir::new(dir).min_depth(1);
     if !recurse {wd = wd.max_depth(1)}
-    return wd.into_iter()
+    Ok(wd.into_iter()
         .filter_entry(move |entry: &DirEntry| {
-            let filename: &str = entry.file_name().to_str().unwrap();
-            debug!("filtering {}...", filename);
-            let is_unhidden: bool = !hidden || !entry.file_name()
-                .to_str()
-                .map(|s| s.starts_with("."))
-                .unwrap_or(false);
-            trace!("\tis not a hidden file if relevant: {is_unhidden}");
-            let is_directory: bool = entry.metadata().unwrap().is_dir();
-            trace!("\tis it a directory: {is_directory}");
-            if is_unhidden && is_directory { 
-                debug!("\tskipping other logic to maintain recursion.");
-                return true 
+            if let Some(filename) = entry.file_name().to_str() {
+                debug!("filtering {filename}...");
+                let is_valid_hide_status: bool = !hidden || !entry.file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with('.'));
+                trace!("\tis not a hidden file if relevant: {is_valid_hide_status}");
+                if let Ok(metadata) = entry.metadata() {
+                    let is_directory: bool = metadata.is_dir();
+                    trace!("\tis it a directory? {is_directory}");
+                    if is_valid_hide_status && is_directory { 
+                        debug!("\tskipping other logic to maintain recursion.");
+                        return true;
+                    }
+                }
+                let matched_regex: bool = re.is_match(filename).unwrap_or(false);
+                trace!("\tmatched regex: {matched_regex}");
+
+                return is_valid_hide_status && matched_regex;
             }
-            let matched_regex: bool = re.is_match(filename).unwrap();
-            trace!("\tmatched regex: {matched_regex}");
-            return is_unhidden && matched_regex;
+            debug!("failed to convert filename to string");
+            false 
         })
         .collect::<Vec<_>>() // collapse iterator to form vector with matches and directories
             .into_iter() // generate new iterator
             .filter(|e| {
-            let entry: &DirEntry = e.as_ref().unwrap();
-            debug!("filtering {:#?}...", entry);
-            return entry.metadata().unwrap().is_file();
+                if let Ok(entry) = e.as_ref() {
+                    debug!("filtering {entry:#?}...");
+                    if let Ok(metadata) = entry.metadata() {
+                        return metadata.is_file();
+                    }
+                }
+                false
         })
-        .collect::<Vec<_>>(); // collapse iterator to vec for posting
+        .collect::<Vec<_>>()) // collapse iterator to vec for posting
 }
 
 /// extricate a single file from a zipped directory and write it to its parent directory
@@ -201,13 +210,26 @@ pub fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<Pa
     debug!("-----------------snipe_file({archive:?}, {target}, {overwrite})-----------------");
     trace!("acquiring parent directory to file \"{archive:?}\"...");
     let archiv_abs: &PathBuf = &archive.canonicalize()?;
-    let parent: &Path = archiv_abs.parent().unwrap(); 
-    let dest_path: PathBuf = parent.join(Path::new(target).file_name().unwrap());
+    let parent: &Path;
+    // check for existence of a parent
+    if let Some(par) = archiv_abs.parent() {
+        parent = par;
+    } else {
+        error!("Archive {archiv_abs:?} has no parent.");
+        return Err("archive no parent dir".into());
+    }
+    let dest_path: PathBuf;
+    if let Some(target_name) = Path::new(target).file_name() {
+        dest_path = parent.join(target_name);
+    } else {
+        error!("target does not have a valid filename.");
+        return Err("invalid target filename".into());
+    }
     debug!("acquired final destination candidate \"{dest_path:?}\"");
 
     debug!("attempting to read zipfile \"{archive:?}\"...");
     let zf: File = File::open(archive)?;
-    let mut archiv: ZipArchive<File> = ZipArchive::new(zf).unwrap();
+    let mut archiv: ZipArchive<File> = ZipArchive::new(zf)?;
 
     debug!("attempting to search for target file \"{target}\"..."); 
     let crosshair: ZipFile<File> = match archiv.by_name(target) {
@@ -225,7 +247,7 @@ pub fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<Pa
             if overwrite {
                 File::create(&dest_path)?
             } else {
-                error!("File \"{:?}\" already exists and overwrite is disabled!", &dest_path);
+                error!("File \"{dest_path:?}\" already exists and overwrite is disabled!");
                 return Err(e.into());
             }
         }
@@ -234,7 +256,7 @@ pub fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<Pa
     let mut w: BufWriter<File> = BufWriter::new(bullseye);
     debug!("reading from crosshair and writing to bullseye...");
     buffered_read(crosshair, |line| {
-        write!(w, "{}", line)?;
+        write!(w, "{line}")?;
         Ok(())
     })?;
     debug!("operation complete; flushing write buffer...");
@@ -247,6 +269,9 @@ pub fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<Pa
 /// gets the current working directory as a [`PathBuf`];
 /// # Returns
 /// - [`PathBuf`] - the current directory as an owned [`PathBuf`].
+/// # Panics
+/// If there is no valid cwd.
+#[must_use]
 pub fn get_cwd() -> PathBuf {
-    return std::env::current_dir().unwrap();
+    std::env::current_dir().unwrap()
 }

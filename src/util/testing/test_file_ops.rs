@@ -16,7 +16,6 @@ fn equate_vec<T: PartialEq + std::fmt::Debug>(left: Vec<T>, right: Vec<T>) -> bo
     }
     return true;
 }
-
 fn restore(backup: &str, dest: &str) -> DynResult<()> {
     trace!("------------restore({backup}, {dest})---------------");
     let dwdf: WalkDir = WalkDir::new(dest).min_depth(1);
@@ -58,6 +57,12 @@ fn restore(backup: &str, dest: &str) -> DynResult<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn test_match_files() -> DynResult<()> {
+    // TODO write something
     Ok(())
 }
 

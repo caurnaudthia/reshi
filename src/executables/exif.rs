@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 
 // internal imports
 use crate::executable::Executable;
-use crate::executable::{ExecutableScript, queue_script, await_scripts};
+use crate::executable::process::{ExecutableScript, queue_script, await_scripts};
 use crate::util::DynResult;
 use crate::util::string::{mode_string_vec};
 use crate::util::file_ops::{get_cwd, match_files, sed, snipe_file};
@@ -46,8 +46,8 @@ const RF_JSON_TYP_QUERY_3: &str = "[0-9]{2}\\.).*(?=\")";
 const SF_JSON_QUERY: &str = "(?<=\"SourceFile\": \").*\\..*(?=\")";
 
 // const mode
-const DEFAULT_MODE: LazyLock<ExifBatchMode> = LazyLock::new(|| {
-    return ExifBatchMode::Roll(RollArgs {
+static DEFAULT_MODE: LazyLock<ExifBatchMode> = LazyLock::new(|| {
+    ExifBatchMode::Roll(RollArgs {
         database_query: String::from(RF_DEF_DB_EX_QUERY),
         typ: String::from(RF_DEF_TYP)
     })
@@ -118,7 +118,7 @@ impl Executable for ExifBatch {
         info!("Welcome to ExifBatch");
         trace!("Running on {self:#?}");
         debug!("processing mode of execution");
-        let def: &ExifBatchMode = &*DEFAULT_MODE;
+        let def: &ExifBatchMode = &DEFAULT_MODE;
         let mode: &ExifBatchMode = &self.mode.clone().unwrap_or(def.clone());
         debug!("process complete, mode: {mode:#?}");
         let bind: PathBuf = self.dir.clone().unwrap_or(get_cwd());
@@ -157,8 +157,8 @@ impl Executable for ExifBatch {
                     dir, 
                     &args.database_query, 
                     self.recurse, 
-                    self.hidden);
-                if metadata_files.len() == 0 {
+                    self.hidden)?;
+                if metadata_files.is_empty() {
                     error!("no metadata files found!");
                     return Err("nothing to operate!".into());
                 }
@@ -171,8 +171,8 @@ impl Executable for ExifBatch {
                 debug!("iterating metadata files...");
                 for mer in metadata_files {
                     let mef: DirEntry = mer?;
-                    let meta: &Path = &mef.path();
-                    let parent: &Path = &meta.parent().unwrap();
+                    let meta: &Path = mef.path();
+                    let parent: &Path = meta.parent().unwrap();
 
                     debug!("current metadata file: {:?}", meta);
 
@@ -180,7 +180,7 @@ impl Executable for ExifBatch {
                     let qty: usize = match_files(
                         parent,
                         RF_DEF_DB_EX_QUERY,
-                        false, self.hidden) .len();
+                        false, self.hidden)?.len();
                     if qty > 1 {
                         warn!("more than one ({qty}) json detected at {:?}", parent);
                     }
@@ -190,15 +190,15 @@ impl Executable for ExifBatch {
                         parent, 
                         format!(".*\\.{}", &args.typ).as_str(), 
                         false, 
-                        self.hidden)
+                        self.hidden)?
                             .into_iter()
-                            .filter_map(|e| Some(e.unwrap().into_path()))
+                            .map(|e| e.unwrap().into_path())
                             .filter(|e| image_finder.is_match(e.file_name().unwrap()
                                     .to_str().unwrap())
                                 .unwrap())
                             .collect::<Vec<PathBuf>>();
                     debug!("\t{:?}", images);
-                    if images.len() == 0 {
+                    if images.is_empty() {
                         error!("input failure!");
                         return Err::<(), Box<dyn Error>>("no matching image files for type specified found".into());
                     }
@@ -206,14 +206,14 @@ impl Executable for ExifBatch {
                     debug!("collecting and computing mode of filepath prefixes,,,");
                     let prefix: String = mode_string_vec(
                             &images.clone().into_iter()
-                            .filter_map(|e| {
-                                Some(String::from(
+                            .map(|e| {
+                                String::from(
                                     prefix_finder.find(
                                         e.file_name().unwrap()
                                             .to_str().unwrap())
                                     .unwrap().unwrap()
                                     .as_str()
-                                ))
+                                )
                             })
                             .collect::<Vec<_>>()
                         );
@@ -232,7 +232,7 @@ impl Executable for ExifBatch {
                         &args.typ)?;
                     
                     debug!("adding current metadata file to proccess queue...");
-                    queue_exif(&mut scripts, &meta, &parent)?;
+                    queue_exif(&mut scripts, meta, parent)?;
                 }
 
             }
@@ -245,10 +245,10 @@ impl Executable for ExifBatch {
                 debug!("processing sheet search with query {}...", &sheet_query);
                 let sheets = match_files(
                     dir,
-                    &sheet_query.as_str(),
+                    sheet_query.as_str(),
                     self.recurse,
-                    self.hidden);
-                if sheets.len() == 0 {
+                    self.hidden)?;
+                if sheets.is_empty() {
                     error!("no sheets detected!!");
                     return Err("no files found".into());
                 }
@@ -257,11 +257,11 @@ impl Executable for ExifBatch {
                 debug!("{:?}", sheets);
                 for shen in sheets {
                     let shefi: DirEntry = shen?;
-                    let sheet: &Path = &shefi.path();
-                    let parent: &Path = &sheet.parent().unwrap();
+                    let sheet: &Path = shefi.path();
+                    let parent: &Path = sheet.parent().unwrap();
 
                     debug!("current sheet file: {:?}", sheet);
-                    let sheet_code: &str = &sheet.file_stem().unwrap()
+                    let sheet_code: &str = sheet.file_stem().unwrap()
                                                     .to_str().unwrap();
 
                     debug!("determining metadata source...");
@@ -279,15 +279,14 @@ impl Executable for ExifBatch {
                         break;
                     }
 
-                    if (meta_exists && archiv_exists && args.overwrite)
-                        || (!meta_exists && archiv_exists) {
-                            debug!("zip extraction necessary... extricating...");
-                            let temp_meta: PathBuf = snipe_file(&archive, SF_DEF_JSON, args.overwrite)?;
-                            rename(&temp_meta, &meta)?;
-                            if args.destroy {
-                                debug!("zip extraction complete and configured to destroy... destroying...");
-                                remove_file(&archive)?;
-                            }
+                    if archiv_exists && (args.overwrite || !meta_exists) {
+                        debug!("zip extraction necessary... extricating...");
+                        let temp_meta: PathBuf = snipe_file(&archive, SF_DEF_JSON, args.overwrite)?;
+                        rename(&temp_meta, &meta)?;
+                        if args.destroy {
+                            debug!("zip extraction complete and configured to destroy... destroying...");
+                            remove_file(&archive)?;
+                        }
                     }
                     debug!("metadata source acquired at: {:?}", &meta);
 
@@ -300,7 +299,7 @@ impl Executable for ExifBatch {
                     )?;
 
                     debug!("queueing sheet...");
-                    queue_exif(&mut scripts, &meta, &parent)?;
+                    queue_exif(&mut scripts, &meta, parent)?;
                 }
             }
         }
@@ -309,5 +308,5 @@ impl Executable for ExifBatch {
         await_scripts(scripts, "failed to wait for exiftool", &|_| {})?;
         Ok(())
     }
-    fn display(&self) -> &str { return "exif"; }
+    fn display(&self) -> &str { "exif" }
 }
