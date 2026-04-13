@@ -1,0 +1,24 @@
+[General]
+Description=Normal panorama with multiblend
+StepCount=3
+IntermediateImageType=tif
+
+[Step0]
+Description=Remapping images
+Type=remap
+Arguments=-v -r ldr -m TIFF_m
+
+[Step1]
+Description=Blending with multiblend
+Type=merge
+Input=all
+Program=multiblend
+Result=%prefix%.tif
+Arguments=--all-threads --output=%result% %input%
+WrapArgument=-w
+
+[Step2]
+Description=Updating metadata
+Type=exiftool
+Result=%prefix%.tif
+Arguments=-overwrite_original -TagsFromFile %image0% -ImageDescription -Make -Model -Artist -WhitePoint -Copyright -GPS:all -DateTimeOriginal -CreateDate -UserComment -ColorSpace -OwnerName -SerialNumber %result%

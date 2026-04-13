@@ -2,6 +2,7 @@
 
 use test_log::test;
 
+use std::fs::read_to_string;
 use std::path::{Path, PathBuf};
 use log::{info, trace, debug};
 use walkdir::WalkDir;
@@ -60,6 +61,11 @@ fn restore(backup: &str, dest: &str) -> DynResult<()> {
     Ok(())
 }
 
+#[inline]
+fn file_equal_text(lhs: &str, rhs: &str) {
+    assert_eq!(read_to_string(lhs).unwrap(), read_to_string(rhs).unwrap());
+}
+
 #[test]
 fn test_match_files() -> DynResult<()> {
     // TODO write something
@@ -71,20 +77,22 @@ fn test_grep() -> DynResult<()> {
     use std::fs::read_to_string;
     use crate::util::file_ops::{grep_one, grep_all};
 
+    const BACKUP: &str = "test/test-file-ops/backup-grep";
+    const DIR: &str = "test/test-file-ops/grep";
+    let p1: &str = &format!("{DIR}/1.txt");
+
     fn res() {
-        let _ = restore("test/backup-grep/", "test/grep");
+        let _ = restore(BACKUP, DIR);
     }
 
     res();
 
     info!("test grep_one");
-    let one: &Path = Path::new("test/grep/1.txt");
+    let one: &Path = Path::new(p1);
     debug!("1.txt\n{}", read_to_string(one)?);
 
     fn assert_no_changes() {
-        let one: String = read_to_string("test/grep/1.txt").unwrap();
-        let two: String = read_to_string("test/grep/4.txt").unwrap();
-        assert_eq!(one, two);
+        file_equal_text(&format!("{DIR}/1.txt"), &format!("{DIR}/4.txt"));
     }
 
     info!("\tone");
@@ -131,18 +139,25 @@ fn test_sed() -> DynResult<()> {
     use std::fs::read_to_string;
     use crate::util::file_ops::sed;
 
+    const BACKUP: &str = "test/test-file-ops/backup-sed";
+    const DIR: &str = "test/test-file-ops/sed";
+    let p1: &str = &format!("{DIR}/1.txt");
+    let p2: &str = &format!("{DIR}/2.txt");
+    let p3: &str = &format!("{DIR}/3.txt");
+    let p4: &str = &format!("{DIR}/4.txt");
+
     fn res() {
-        let _ = restore("test/backup-sed", "test/sed");
+        let _ = restore(BACKUP, DIR);
     }
 
 
     res();
 
-    let one:   &Path = Path::new("test/sed/1.txt"); // file for modification
+    let one:   &Path = Path::new(p1); // file for modification
     // assertion files
-    let two:   &Path = Path::new("test/sed/2.txt"); // case II: multiple matches
-    let three: &Path = Path::new("test/sed/3.txt"); // case III: single match
-    let four:  &Path = Path::new("test/sed/4.txt"); // case I: no matches
+    let two:   &Path = Path::new(p2); // case II: multiple matches
+    let three: &Path = Path::new(p3); // case III: single match
+    let four:  &Path = Path::new(p4); // case I: no matches
 
     fn cmp(a: &Path, b: &Path) -> bool {
         return read_to_string(a).unwrap() == read_to_string(b).unwrap();
@@ -173,12 +188,21 @@ fn test_sed() -> DynResult<()> {
 #[test]
 fn test_snipe_file() -> DynResult<()> {
     use std::path::PathBuf;
-    use std::fs::read_to_string;
     use crate::util::file_ops::snipe_file;
 
-    restore("test/backup-zip", "test/zip")?;
+    const BACKUP: &str = "test/test-file-ops/backup-zip";
+    const DIR: &str = "test/test-file-ops/zip";
+    let a1: &str = &format!("{DIR}/test_archiv.zip");
+    let pa: &str = &format!("{DIR}/a.txt");
+    let pb: &str = &format!("{DIR}/b.txt");
 
-    let archive: &Path = Path::new("test/zip/test_archiv.zip");
+    fn rs() -> DynResult<()> {
+        restore(BACKUP, DIR)
+    }
+
+    rs()?;
+
+    let archive: &Path = Path::new(a1);
 
     info!("case A: normal operation");
     let path_a = match snipe_file(&archive, "test_archiv/a.txt", false) {
@@ -189,7 +213,7 @@ fn test_snipe_file() -> DynResult<()> {
     };
 
     if path_a.canonicalize().unwrap() 
-        != PathBuf::from("test/zip/a.txt").canonicalize().unwrap() {
+        != PathBuf::from(pa).canonicalize().unwrap() {
             return Err("failed to match final results - a.txt".into());
     }
 
@@ -199,12 +223,12 @@ fn test_snipe_file() -> DynResult<()> {
         return Err(err_str.into());
     }
 
-    restore("test/backup-zip", "test/zip")?;
+    rs()?;
     
     info!("case B: operate on file with duplicate, incl. overwrite.");
     let _ = match snipe_file(&archive, "test_archiv/b.txt", false) {
         Ok(anomaly) => {
-            restore("test/backup-zip", "test/zip")?;
+            rs()?;
             return Err(format!("failed to detect duplicate file, anomalous path: {anomaly:?}").into());
         },
         Err(e) =>  {
@@ -222,7 +246,7 @@ fn test_snipe_file() -> DynResult<()> {
     };
 
     if path_b.canonicalize().unwrap()
-        != PathBuf::from("test/zip/b.txt").canonicalize().unwrap() {
+        != PathBuf::from(pb).canonicalize().unwrap() {
             return Err("failed to match final results - a.txt".into());
     }
 
@@ -232,6 +256,67 @@ fn test_snipe_file() -> DynResult<()> {
         return Err(err_str.into());
     }
 
-    restore("test/backup-zip", "test/zip")?;
+    rs()?;
+    Ok(())
+}
+
+#[test]
+fn test_downloads() -> DynResult<()> {
+    use crate::util::file_ops::{check_or_download_client, check_or_download_standalone};
+    use std::path::{Path, PathBuf};
+    use reqwest::Client;
+
+    const BACKUP: &str = "test/test-file-ops/backup-http";
+    const DIR: &str = "test/test-file-ops/http";
+    const SOURCE: &str = "https://gist.githubusercontent.com/caurnaudthia/ab81c5d1254f63e34d07a542c902540a/raw/aaa4c37a2d1d5cdb6725f1e0d4a6d50e4ca3ee37/reshi_test.txt";
+    let p1: &str = &format!("{DIR}/1.txt");
+    let p2a: &str = &format!("{DIR}/2a.txt");
+    let p2b: &str = &format!("{DIR}/2b.txt");
+    let p3: &str = &format!("{DIR}/3.txt");
+    let pt1a: &str = &format!("{DIR}/reshi_testa.txt");
+    let pt1b: &str = &format!("{DIR}/reshi_testb.txt");
+    let pt2a: &str = &format!("{DIR}/testa/reshi_test.txt");
+    let pt2b: &str = &format!("{DIR}/testb/reshi_test.txt");
+
+    fn rs() -> DynResult<()> {
+        restore(BACKUP, DIR)
+    }
+    rs()?;
+
+    info!("CASE A: STANDALONE");
+
+    info!("\tcase A.I: normal operation, file already exists");
+    let pra1: PathBuf = check_or_download_standalone(Path::new(p2a), SOURCE)?;
+    assert_eq!(Path::new(p2a).canonicalize()?, pra1);
+    file_equal_text(p1, p2a);
+
+    info!("\tcase A.II: normal operation, file does not already exist");
+    let pra2: PathBuf = check_or_download_standalone(Path::new(pt1a), SOURCE)?;
+    assert_eq!(Path::new(pt1a).canonicalize()?, pra2);
+    file_equal_text(p3, pt1a);
+
+    info!("\tcase A.III: normal operation, neither file nor parent already exist");
+    let pra3: PathBuf = check_or_download_standalone(Path::new(pt2a), SOURCE)?;
+    assert_eq!(Path::new(pt2a).canonicalize()?, pra3);
+    file_equal_text(p3, pt2a);
+
+    info!("CASE B: CLIENT");
+    let cli = Client::new();
+
+    info!("\tcase B.I: normal operation, file already exists");
+    let prb1: PathBuf = check_or_download_client(Path::new(p2b), SOURCE, &cli)?;
+    assert_eq!(Path::new(p2b).canonicalize()?, prb1);
+    file_equal_text(p1, p2b);
+
+    info!("\tcase B.II: normal operation, file does not already exist");
+    let prb2: PathBuf = check_or_download_client(Path::new(pt1b), SOURCE, &cli)?;
+    assert_eq!(Path::new(pt1b).canonicalize()?, prb2);
+    file_equal_text(p3, pt1b);
+
+    info!("\tcase A.III: normal operation, neither file nor parent already exist");
+    let prb3: PathBuf = check_or_download_client(Path::new(pt2b), SOURCE, &cli)?;
+    assert_eq!(Path::new(pt2b).canonicalize()?, prb3);
+    file_equal_text(p3, pt2b);
+
     Ok(())
 }

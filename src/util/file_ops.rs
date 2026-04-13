@@ -1,14 +1,22 @@
 //! file operation helper functions for the project
 
 // list of general imports
+// < logging >
 use log::{info, error, debug, trace};
 use std::error::Error;
-use std::fs::{File};
+// < filesystem >
+use std::fs::{File, create_dir_all};
 use std::path::{PathBuf, Path};
+// < io >
 use std::io::{prelude::*, BufReader, BufWriter};
+use zip::{ZipArchive, read::ZipFile};
+// < networking and synchronization >
+use reqwest::{Client};
+use bytes::Bytes;
+use tokio::runtime::Runtime;
+// < search >
 use fancy_regex::Regex;
 use walkdir::{WalkDir, DirEntry,};
-use zip::{ZipArchive, read::ZipFile};
 
 // list of internal imports
 use super::DynResult;
@@ -266,12 +274,100 @@ pub fn snipe_file(archive: &Path, target: &str, overwrite: bool) -> DynResult<Pa
     Ok(dest_path)
 }
 
+/// TODO write docs
+/// convenience function for writing an asynchronous getter request to a set of bytes.
+#[inline]
+fn await_bytes<T: AsyncFnOnce() -> reqwest::Result<Bytes>>(requestor: T) -> reqwest::Result<Bytes> {
+    let rt = Runtime::new().unwrap();
+    rt.block_on(requestor())
+}
+
+/// checks a given path to see if it exists, otherwise downloads it from a given source file,
+/// recursively creating directories as necessary. This one only goes once
+/// # Arguments
+/// - `target` - [`&Path`](`Path`) - a borrowed reference to the file to parse.
+/// - `source` - `&str` - download URL for the file in question
+/// # Returns
+/// - `Result<PathBuf>` - if successful, a canonicalized [`PathBuf`] pointing to the resultant file. Otherwise
+///   `Err`.
+#[allow(dead_code)] // TEMP
+pub fn check_or_download_standalone(target: &Path, source: &str) -> DynResult<PathBuf> {
+    debug!("--------check_or_download_standalone({target:#?}, {source:?})--------");
+    debug!("checking if {target:?} exists...");
+    if target.exists() && target.is_file() {
+        Ok(target.canonicalize()?)
+    } else {
+        debug!("checking parent directory...");
+        if let Some(parent_dir) = target.parent() {
+            debug!("parent: {parent_dir:?}");
+            if parent_dir.exists() { trace!("parent already exists...") }
+            else { trace!("creating parent:"); create_dir_all(parent_dir)?; }
+            debug!("making HTTP request...");
+            let response: Bytes = await_bytes(async || -> reqwest::Result<Bytes> {
+                reqwest::get(source).await?.bytes().await
+            })?;
+            debug!("request successful.");
+            debug!("attempting to write to file {target:?}...");
+            let mut target_f: File = File::create(target)?;
+            target_f.write_all(&response)?;
+            debug!("writing successful. attempting to canonicalize {target:?}...");
+            let target_canonical: PathBuf = target.canonicalize()?;
+            debug!("complete. returning {target_canonical:?}...");
+            Ok(target_canonical)
+        } else {
+            error!("unable to generate parent directory of {target:?}!");
+            Err("parent not found.".into())
+        }
+    }
+}
+
+/// checks a given path to see if it exists, otherwise downloads it from a given source file,
+/// recursively creating directories as necessary. This one uses an existing [`reqwest::Client`].
+/// # Arguments
+/// - `target` - [`&Path`](`Path`) - a borrowed reference to the file to parse.
+/// - `source` - `&str` - download URL for the file in question
+/// - `client` - [`&Client`](`Client`) - [`reqwest`] HTTP client to parse.
+/// # Returns
+/// - `Result<PathBuf>` - if successful, a canonicalized [`PathBuf`] pointing to the resultant file. Otherwise
+///   `Err`.
+#[allow(dead_code)]
+pub fn check_or_download_client(target: &Path, source: &str, client: &Client) -> DynResult<PathBuf> {
+    debug!("--------check_or_download_client({target:#?}, {source:?}, client)--------");
+    debug!("checking if {target:?} exists...");
+    if target.exists() && target.is_file() {
+        Ok(target.canonicalize()?)
+    } else {
+        debug!("checking parent directory...");
+        if let Some(parent_dir) = target.parent() {
+            debug!("parent: {parent_dir:?}");
+            if parent_dir.exists() { trace!("parent already exists...") }
+            else { trace!("creating parent:"); create_dir_all(parent_dir)?; }
+            debug!("making HTTP request...");
+            let response: Bytes = await_bytes(async || -> reqwest::Result<Bytes> {
+                client.get(source).send().await?.bytes().await
+            })?;
+            debug!("request successful.");
+            debug!("attempting to write to file {target:?}...");
+            let mut target_f: File = File::create(target)?;
+            target_f.write_all(&response)?;
+            debug!("writing successful. attempting to canonicalize {target:?}...");
+            let target_canonical: PathBuf = target.canonicalize()?;
+            debug!("complete. returning {target_canonical:?}...");
+            Ok(target_canonical)
+        } else {
+            error!("unable to generate parent directory of {target:?}!");
+            Err("parent not found.".into())
+        }
+    }
+}
+
 /// gets the current working directory as a [`PathBuf`];
 /// # Returns
 /// - [`PathBuf`] - the current directory as an owned [`PathBuf`].
 /// # Panics
 /// If there is no valid cwd.
 #[must_use]
+#[inline]
 pub fn get_cwd() -> PathBuf {
     std::env::current_dir().unwrap()
 }

@@ -14,3 +14,6 @@ pub mod string;
 
 /// An alias for a dynamic error of any type
 pub type DynResult<T> = Result<T, Box<dyn Error>>;
+
+/// The name of the primary directory of this project's configuration
+pub const RESHI_CONFIG_NAME: &str = "reshi";
