@@ -18,7 +18,6 @@ use crate::util::file_ops::{get_cwd, match_files, check_or_download_standalone};
 const HUGIN_PROJECT_FILE_QUERY: &str = r".*\.pto";
 
 const HUGIN_EXECUTION_SEQUENCE_NAME: &str = "multiblend";
-#[allow(dead_code)]
 const HUGIN_DEF_EXECUTOR_FILENAME: &str = "multiblend.executor";
 const HUGIN_DEF_EXECUTOR_URL: &str = "https://gist.githubusercontent.com/caurnaudthia/1182dd60b7c28437eb27f1bb52f60751/raw/e5741236f9db3dcea3dca2fe8c832557f34581d9/mutliblend.executor";
 
