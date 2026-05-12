@@ -36,7 +36,7 @@ const SF_DEF_JSON: &str = "film.json";
 // args
 const RF_DEF_DB_EX_QUERY: &str = r".*\.json$";
 
-const SF_DEF_NAME_EX_QUERY: &str = r"S[0-9A-F]{2}-h0x[0-9A-F][a-f](\+*|-*)\.";
+const SF_DEF_NAME_EX_QUERY: &str = r"S[0-9A-F]{3}-h[0-9A-F]{2}[a-f](\+*|-*)\.";
 // code
 const RF_IMG_PREFIX_QUERY: &str = r"[^0-9]*(?=[0-9]{2})";
 const RF_JSON_PREF_QUERY: &str = "(?<=\"SourceFile\": \")[^0-9]*(?=[0-9]+\\..*\")";
