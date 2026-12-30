@@ -74,7 +74,7 @@ enum ExifBatchMode {
     /// operate on rollfilm (format xYY.z where x is some prefix, Y is a padded integer, and z is
     /// some image file type, with one `.json per folder`.
     Roll(RollArgs),
-    /// operate on sheetfilm (format x.z where x is some name, z isi some image file type, with
+    /// operate on sheetfilm (format x.z where x is some name, z is some image file type, with
     /// equal number of corresponding .zip files to the images.
     Sheet(SheetArgs),
 }
